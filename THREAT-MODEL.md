@@ -31,9 +31,21 @@ Endpoint con token di regia (nel link, non autenticazione forte):
 - `POST /live/<id>/comando` — cambia slide, sondaggi, moderazione, slide dal vivo.
 - `GET /live/<id>/slide-dal-vivo.md` — slide nate dal vivo, con le note.
 
+Sala di prova (`/prova/<id>/...`): superficie **separata e indipendente** dal
+canale Live, con un token proprio (mai il token di regia del Live) generato
+alla creazione. Nessuna di queste rotte legge o scrive una `LiveSession`, e
+viceversa.
+- `GET /prova/<id>/relatore?token=...` — pagina + SSE, presenter-only.
+- `POST /prova/<id>/comando` — naviga le slide, chiede un'interruzione,
+  risponde, salta, annulla, conclude. Stesso limite di frequenza per IP
+  della rotta `/live/<id>/comando` (budget condiviso).
+- `GET /prova/<id>/rapporto.md?token=...` — resoconto finale in Markdown.
+
 Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 - `POST /live/<id>/sessione` — crea una sessione Live.
 - `POST /live/<id>/revoca-regia` — invalida il token di regia corrente.
+- `POST /prova/<id>/sessione` — crea una sala di prova.
+- `POST /prova/<id>/revoca` — invalida subito il token della sala di prova.
 - `GET /verifica-copia/<codice>` — risale al destinatario di un PDF.
 - `/impostazioni/api/*` — modelli, chiavi, scelte e limiti. Dal browser la
   chiave si scambia con un cookie di sessione (`/impostazioni/api/accesso`).
@@ -48,6 +60,7 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 | Domande del pubblico | `DomandeLive` (in memoria) | **Possibile** (testo libero) | In attesa: solo relatore. Approvate: pubblico. Preparando una slide, il testo va al modello configurato. Scartate: cancellate |
 | Proposta di slide e note generate | `DomandeLive` (in memoria) | No | Solo relatore, fino a «Mostra»; le note restano solo sue |
 | Note del relatore | `ParsedSlide.notes` | No (contenuto editoriale) | Solo con token di regia valido |
+| Sala di prova: ciò che il relatore scrive per la voce, risposte, interruzioni/reazioni | `SalaProvaSession` (in memoria) | Possibile (testo libero del relatore) | Solo chi ha il token della sala di prova; mai le note (`materialeProvaDa` costruisce il materiale da titolo+testo pubblico, le note non entrano nella struttura) |
 | Chiavi dei modelli | `modelli.json`, cifrate | No (credenziali) | Solo il fornitore a cui appartengono |
 | Consumi per presentazione | `modelli-consumi.jsonl` | No | Solo amministrazione |
 | Token di regia, chiave admin, segreto HMAC | env/memoria | No (credenziali, non dati personali) | Mai loggati, mai nelle risposte di errore |
@@ -100,6 +113,34 @@ comunque contenuto non destinato ai log).
   da `/live/assets/*`, dati per-richiesta in
   `<script type="application/json">` (non eseguibile, CSP non lo riguarda).
 
+### Sala di prova e modello (prompt injection)
+Stessa logica delle domande dal vivo, applicata al testo che il relatore
+scrive («ciò che direi a voce») e alla sua risposta all'interruzione:
+entrambi sono dati non fidati passati al modello.
+- **Far uscire le note del relatore.** Impossibile per costruzione: il
+  materiale dato al pubblico finto (`materialeProvaDa`) contiene solo
+  titolo e testo pubblico delle slide già mostrate, mai `ParsedSlide.notes`.
+  Test: `salaProva.test.ts` verifica con la presentazione d'esempio che ha
+  una parola d'ordine nelle note (`examples/biblioteca-quartiere.hype.md`).
+- **Un'osservazione che cita una slide non ancora mostrata, un testo
+  inventato o un numero non presente nel materiale.** Mitigazione:
+  controllo deterministico della citazione (parola per parola, come
+  `controllaBozza` di domandaSlide.ts) e dei numeri; se non regge dopo due
+  stesure, l'esito è il silenzio di quella persona per quella slide, mai un
+  dato inventato mostrato al relatore.
+- **Più di un'interruzione per slide, o un'interruzione su una domanda già
+  risolta.** Mitigazione: `tentate` (un tentativo per slide) e lo stato del
+  round (`cercando`/`in-attesa-risposta`/`generando-reazione`/`errore`)
+  impediscono di avviarne una seconda finché la prima non è conclusa.
+- **La reazione inventa un fatto non detto da nessuno.** Mitigazione:
+  stesso controllo di numeri/dati estranei applicato alla reazione; se non
+  regge, un testo di riserva deterministico («non ha una reazione
+  utilizzabile») sostituisce quello del modello — questo non blocca mai la
+  prova, a differenza di una citazione inventata nella domanda stessa.
+- **Un guasto del fornitore durante la ricerca dell'interruzione.**
+  Trattato come un errore vero (messaggio leggibile, tempo massimo,
+  annullabile), non confuso con il silenzio legittimo del pubblico.
+
 ### Domande del pubblico e modello (prompt injection)
 La domanda è testo non fidato che arriva a un modello. Si parte dall'idea che
 il modello possa ubbidirle: le difese principali stanno nel codice.
@@ -129,6 +170,13 @@ il modello possa ubbidirle: le difese principali stanno nel codice.
   relatore avvia il modello: una preparazione per sessione, 4 nel processo, 45
   secondi al massimo. Annullamento, tempo scaduto e revoca della regia fermano
   anche i processi figli.
+- **Sala di prova: interruzioni senza fine o troppe insieme.**
+  Mitigazione: al massimo un'interruzione per slide (`tentate`), un solo
+  round attivo per sessione, 4 chiamate al modello in corso in tutto il
+  processo (contatore proprio, separato da quello delle slide dal vivo),
+  30 s massimo per decidere un'interruzione e 20 s per la reazione;
+  annullamento, scadenza del token e sostituzione della sessione fermano
+  sempre la chiamata in corso.
 - **Limite per IP aggirato scrivendo un `X-Forwarded-For` falso.**
   Corretto il 27/12/2026: si usa l'ultimo valore, quello aggiunto da nginx.
 - **Sessioni Live create senza limite (memoria).**
@@ -292,6 +340,15 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 11. «Resta in casa» descrive l'indirizzo chiamato. Un server locale può
     inoltrare altrove: riconosciamo solo i modelli il cui nome finisce in
     `cloud`, come quelli di Ollama.
+15. Sala di prova: nessuna revisione di sicurezza indipendente oltre i test
+    automatici e una prova con un modello reale (27/12/2026, risposte e
+    citazioni coerenti, nessuna nota riservata uscita). Con un fornitore
+    lento, il tempo di ricerca/reazione osservato (8-21 s) si è avvicinato
+    ai tempi massimi configurati (30 s / 20 s): da rivedere se capita
+    spesso in pratica. Il token della sala di prova usa lo stesso
+    meccanismo (non lo stesso segreto) del token di regia del Live, con
+    scadenza più breve (2 ore): un link condiviso per errore resta valido
+    fino alla scadenza o alla revoca esplicita.
 12. Il tetto si controlla prima di ogni richiesta: l'ultima, o più richieste
     insieme, possono superarlo. Senza consumi dichiarati non vale.
 13. Chi ha la chiave di amministrazione gestisce i modelli di tutto il
@@ -304,6 +361,7 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 - `server/src/impostazioni.ts` — accesso, CSRF e API del pannello.
 
 - `copione/src/domandaSlide.ts`, `server/src/domande.ts` — domande e slide dal vivo.
+- `copione/src/salaProva.ts`, `server/src/salaProva.ts`, `server/src/provaPages.ts` — sala di prova.
 
 - `server/src/security.ts` — primitive (segreti, rate limit, corpo limitato, intestazioni).
 - `server/src/live.ts` — scadenza/revoca token, limiti sondaggio/voti, limite sessioni.

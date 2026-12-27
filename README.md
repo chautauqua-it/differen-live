@@ -20,11 +20,11 @@ Made to be a companion to [Hype](https://github.com/omacom/hype), the presentati
 - **Brand package**: colours with checked contrast, fonts, logos, tone and limits in one folder. The Verifier points to the slide and proposes the fix; safe fixes are applied for you.
 - **Your own models**: a settings page to connect OpenAI-compatible servers (Ollama, llama.cpp and vLLM included), Anthropic and Google, with a choice per task, a try-out, and a label that says whether data stays home.
 - **Marked PDF**: every download carries a visible and an invisible code for its recipient.
+- **Rehearsal room**: before the real thing, an audience of three agents (Sceptic, Engineer, Decision-maker) follows your slides. You can type what you would say out loud; at most one of the three interrupts per slide, with a short question that quotes the slide, and reacts once you answer (in writing, or marked as answered out loud). At the end, a report lists, slide by slide, where each one got stuck, why, and what they would change — downloadable as Markdown. The audience only ever sees the public slide content and what you typed for the voice: never your speaker notes. Presenter-only, with its own token, independent from a Live session; needs a model assigned to the "rehearsal room" task in Models, or it stays off with a clear explanation.
 
 ## What is next
 
 - The deck that keeps answering after the meeting, only from approved content.
-- A rehearsal room with an audience of agents.
 - One story in many versions: by duration, audience and language.
 - From the room to the project: questions and decisions become tasks.
 - Widgets that refresh their data during the session.
@@ -40,7 +40,7 @@ npm test
 npm run demo
 ```
 
-The demo opens `examples/parco-fiumelento.hype.md`, an invented park, and prints five local addresses: room screen, presenter view, audience page, a personal link and the models page. The interface and most code comments are in Italian for now.
+The demo opens `examples/parco-fiumelento.hype.md`, an invented park, and prints local addresses: room screen, presenter view, audience page, a personal link, the rehearsal room and the models page. The interface and most code comments are in Italian for now.
 
 ## Layout
 
@@ -65,7 +65,7 @@ You bring your own. Start the demo, open the models page it prints, enter the ke
 
 So far the three APIs have been tested against local stand-ins, not against the real services.
 
-- **One default, optional choices** for writing, checking and live slides, plus an optional fallback. A model that stays home never falls back to an external one: you get an error instead.
+- **One default, optional choices** for writing, checking, live slides and the rehearsal room, plus an optional fallback. A model that stays home never falls back to an external one: you get an error instead.
 - **Try it** writes and checks a slide about an invented park, then says how long it took and whether it suits live slides.
 - **Stays home or goes to a provider** is worked out from the address, and checked again on every request.
 - **Keys** stay on the server, encrypted. You can replace or delete them, not read them back.

@@ -23,6 +23,8 @@ const TIMEOUT_DAL_VIVO_MS = 40_000;
 /** Con una riserva utilizzabile, dal vivo il primo modello lascia il tempo al secondo. */
 const TIMEOUT_DAL_VIVO_CON_RISERVA_MS = 18_000;
 export const SOGLIA_DAL_VIVO_MS = 20_000;
+/** La sala di prova non è dal vivo in sala, ma resta un'attesa a schermo: più margine del "dal vivo", meno del generico. */
+const TIMEOUT_SALA_PROVA_MS = 30_000;
 const TIMEOUT_PROVA_MS = 45_000;
 
 const FORNITORI_NOTI: Record<string, string> = {
@@ -346,7 +348,12 @@ export class GestoreModelli {
     };
 
     const conRiserva = conf.riserva !== null && conf.riserva !== scelto && this.riservaAmmessa(scelto, conf);
-    const massimo = compito === 'dal-vivo' ? Math.min(this.timeoutMs, TIMEOUT_DAL_VIVO_MS) : this.timeoutMs;
+    const massimo =
+      compito === 'dal-vivo'
+        ? Math.min(this.timeoutMs, TIMEOUT_DAL_VIVO_MS)
+        : compito === 'sala-prova'
+          ? Math.min(this.timeoutMs, TIMEOUT_SALA_PROVA_MS)
+          : this.timeoutMs;
     try {
       return await tenta(scelto, compito === 'dal-vivo' && conRiserva ? Math.min(massimo, TIMEOUT_DAL_VIVO_CON_RISERVA_MS) : massimo);
     } catch (err) {

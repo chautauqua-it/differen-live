@@ -12,6 +12,7 @@ import { RevocationStore } from './store.ts';
 import { AccessLog } from './accessLog.ts';
 import { FilePresentationSource } from './presentationContent.ts';
 import { LiveRegistry } from './live.ts';
+import { SalaProvaRegistry } from './salaProva.ts';
 import { createHttpServer, type HttpServerDeps } from './httpServer.ts';
 import { requireHmacSecret, requireAdminKey, ConfigError } from './security.ts';
 import { createProviderFromEnv } from '../../copione/src/provider.ts';
@@ -51,6 +52,8 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   const log = new AccessLog(`${config.dataDir}/aperture.jsonl`);
   const presentations = new FilePresentationSource(config.presentationsDir);
   const liveRegistry = new LiveRegistry();
+  // Indipendente dal canale Live: la sala di prova esiste anche senza una sessione dal vivo attiva.
+  const salaProvaRegistry = new SalaProvaRegistry();
   // Senza un comando dichiarato la preparazione delle slide resta spenta (il provider finto serve solo ai test).
   const domandaProvider = env.COPIONE_LLM_CMD?.trim() ? createProviderFromEnv(env) : undefined;
   // Questo è il servizio esposto: per i modelli vale la rete più stretta, salvo scelta esplicita.
@@ -60,7 +63,7 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   } catch (err) {
     throw err instanceof ModelloError ? new ConfigError(err.message) : err;
   }
-  return { secret, adminKey, store, log, presentations, liveRegistry, domandaProvider, modelli };
+  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli };
 }
 
 export interface StartedServer {

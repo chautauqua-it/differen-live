@@ -21,6 +21,7 @@ import { RevocationStore } from '../server/src/store.ts';
 import { AccessLog } from '../server/src/accessLog.ts';
 import { FilePresentationSource, loadParsedPresentation } from '../server/src/presentationContent.ts';
 import { LiveRegistry, generateRegiaToken } from '../server/src/live.ts';
+import { SalaProvaRegistry, generateProvaToken } from '../server/src/salaProva.ts';
 import { createSignedLink } from '../server/src/links.ts';
 import { createHttpServer } from '../server/src/httpServer.ts';
 import { gestoreDaAmbiente } from '../copione/src/modelli/gestore.ts';
@@ -46,6 +47,7 @@ const log = new AccessLog(join(dir, 'aperture.jsonl'));
 // examples/<esempio>.hype.md -> presentazione <esempio>, per questa prova locale.
 const presentations = new FilePresentationSource(examplesDir);
 const liveRegistry = new LiveRegistry();
+const salaProvaRegistry = new SalaProvaRegistry();
 
 const parsed = loadParsedPresentation(presentations, esempio);
 if (!parsed || parsed.slides.length === 0) {
@@ -68,6 +70,16 @@ liveRegistry.create({
   domandaProvider: modelli.fornitore('dal-vivo', presentationId),
 });
 
+// Sala di prova: indipendente dalla sessione Live appena creata sopra.
+const provaToken = generateProvaToken();
+salaProvaRegistry.create({
+  presentationId,
+  slides: parsed.slides,
+  title: parsed.title,
+  token: provaToken,
+  provider: modelli.fornitore('sala-prova', presentationId),
+});
+
 // Segreto dei link SOLO per questa demo locale; la chiave di amministrazione
 // cambia a ogni avvio, perché apre anche il pannello dei modelli. Requisiti
 // reali in pubblico: server/src/serve.ts e server/src/security.ts.
@@ -80,6 +92,7 @@ const server = createHttpServer({
   log,
   presentations,
   liveRegistry,
+  salaProvaRegistry,
 });
 
 server.listen(port, host, () => {
@@ -91,6 +104,7 @@ server.listen(port, host, () => {
   console.log(`  Voto e domande:    ${base}/live/${presentationId}/vota`);
   const link = createSignedLink('solo-demo-locale', { presentationId, recipientId: 'prova', recipientName: 'Persona di prova', issuedAt: new Date().toISOString() });
   console.log(`  Link personale:    ${base}/p/${link}`);
+  console.log(`  Sala di prova:     ${base}/prova/${presentationId}/relatore?token=${provaToken}`);
   console.log(`  Modelli:           ${base}/impostazioni/modelli   (chiave: ${adminKey})`);
   console.log('');
   console.log('Ctrl+C per fermare. Dati temporanei in:', dir);

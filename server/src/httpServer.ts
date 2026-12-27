@@ -37,6 +37,14 @@ import {
 } from './live.ts';
 import { encodeQrSvg, QrTooLongError } from './qr.ts';
 import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
+import { provaAssets, renderProvaPage, renderProvaErrorPage } from './provaPages.ts';
+import {
+  SalaProvaRegistry,
+  TroppeProveError,
+  applySalaProvaCommand,
+  generateProvaToken,
+  type SalaProvaCommand,
+} from './salaProva.ts';
 import {
   HTML_CSP,
   NON_HTML_CSP,
@@ -56,6 +64,10 @@ export interface RateLimitConfig {
 export interface HttpServerDeps extends DownloadPdfDeps {
   log: AccessLog;
   liveRegistry: LiveRegistry;
+  /** Sale di prova: indipendenti dal canale Live, creabili anche senza una sessione Live attiva. */
+  salaProvaRegistry?: SalaProvaRegistry;
+  /** Modello per la sala di prova quando manca il pannello Impostazioni · Modelli (es. test, comando esterno dedicato). */
+  salaProvaProvider?: LlmProvider;
   /** Chiave di amministrazione: richiesta per creare sessioni Live e per /verifica-copia. */
   adminKey: string;
   /** Default: 30 richieste ogni 10s per IP. */
@@ -74,10 +86,14 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   domandaPersonaRateLimit?: RateLimitConfig;
   /** Default 20000ms: intervallo di heartbeat SSE (anche per rilevare una revoca su /regia). Configurabile per i test. */
   sseHeartbeatMs?: number;
+  /** Tempo massimo di una decisione/reazione nella sala di prova: default in security.ts, configurabile per i test. */
+  provaTimeoutMs?: number;
+  provaReazioneTimeoutMs?: number;
 }
 
 const VOTER_COOKIE = 'differen_live_voter';
 const LIVE_ASSETS = liveAssets();
+const PROVA_ASSETS = provaAssets();
 
 export function withSecurity(csp: string, headers: Record<string, string> = {}): Record<string, string> {
   return { ...securityHeaders(csp), ...headers };
@@ -314,6 +330,19 @@ function handleRequest(
   const assetMatch = url.pathname.match(/^\/live\/assets\/([a-zA-Z0-9_.-]+)$/);
   if (assetMatch && method === 'GET') {
     const asset = LIVE_ASSETS[assetMatch[1]];
+    if (!asset) {
+      sendJson(res, 404, { ok: false, message: 'asset sconosciuto' });
+      return;
+    }
+    res.writeHead(200, withSecurity(NON_HTML_CSP, { 'content-type': asset.contentType }));
+    res.end(asset.body);
+    return;
+  }
+
+  // --- Asset statici della sala di prova ----------------------------------
+  const provaAssetMatch = url.pathname.match(/^\/prova\/assets\/([a-zA-Z0-9_.-]+)$/);
+  if (provaAssetMatch && method === 'GET') {
+    const asset = PROVA_ASSETS[provaAssetMatch[1]];
     if (!asset) {
       sendJson(res, 404, { ok: false, message: 'asset sconosciuto' });
       return;
@@ -741,6 +770,155 @@ function handleRequest(
         heartbeatMs: sseHeartbeatMs,
         prepara: creaAlleggeritore() as (dati: unknown) => unknown,
       });
+      return;
+    }
+  }
+
+  // --- Sala di prova -------------------------------------------------------
+  // Indipendente dal canale Live: non tocca mai una sessione dal vivo in
+  // corso né ciò che vede il pubblico vero (nessuna di queste rotte legge o
+  // scrive su deps.liveRegistry). Accesso solo a chi presenta, con lo stesso
+  // token generato alla creazione (mai quello di regia del canale Live).
+  const provaMatch = url.pathname.match(/^\/prova\/([^/]+)\/(sessione|relatore|comando|eventi|rapporto\.md|revoca)$/);
+  if (provaMatch && deps.salaProvaRegistry) {
+    const salaProva = deps.salaProvaRegistry;
+    const presentationId = decodeURIComponent(provaMatch[1]);
+    const action = provaMatch[2];
+
+    if (method === 'POST' && action === 'sessione') {
+      // Creare una sala di prova è un'operazione di amministrazione, come /sessione per il Live.
+      if (!hasValidAdminKey(req, deps.adminKey)) {
+        sendJson(res, 403, { ok: false, message: 'chiave di amministrazione mancante o non valida' });
+        return;
+      }
+      const parsed = loadParsedPresentation(deps.presentations, presentationId);
+      if (!parsed || parsed.slides.length === 0) {
+        sendJson(res, 404, { ok: false, message: 'presentazione sconosciuta' });
+        return;
+      }
+      const token = generateProvaToken();
+      try {
+        const sessione = salaProva.create({
+          presentationId,
+          slides: parsed.slides,
+          title: parsed.title,
+          token,
+          provider: deps.modelli?.fornitore('sala-prova', presentationId) ?? deps.salaProvaProvider,
+          timeoutMs: deps.provaTimeoutMs,
+          reazioneTimeoutMs: deps.provaReazioneTimeoutMs,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          presentationId,
+          token,
+          tokenScadenza: sessione.tokenScadenza.toISOString(),
+          totalSlides: sessione.totalSlides,
+          ...(parsed.avvisi ? { avvisi: parsed.avvisi } : {}),
+        });
+      } catch (err) {
+        if (err instanceof TroppeProveError) {
+          sendJson(res, 503, { ok: false, message: 'troppe sale di prova attive, riprovare più tardi' });
+          return;
+        }
+        throw err;
+      }
+      return;
+    }
+
+    const sessione = salaProva.get(presentationId);
+
+    if (method === 'POST' && action === 'revoca') {
+      if (!hasValidAdminKey(req, deps.adminKey)) {
+        sendJson(res, 403, { ok: false, message: 'chiave di amministrazione mancante o non valida' });
+        return;
+      }
+      if (!sessione) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sala di prova per questa presentazione' });
+        return;
+      }
+      sessione.revoca();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (method === 'GET' && action === 'relatore') {
+      if (!sessione) {
+        sendHtml(res, 404, renderProvaErrorPage('Nessuna sala di prova attiva per questa presentazione.'));
+        return;
+      }
+      const token = url.searchParams.get('token') ?? undefined;
+      if (!sessione.isToken(token)) {
+        sendHtml(res, 403, renderProvaErrorPage('Token mancante, scaduto, revocato o non valido.'));
+        return;
+      }
+      sendHtml(res, 200, renderProvaPage(presentationId, token));
+      return;
+    }
+
+    if (method === 'POST' && action === 'comando') {
+      if (!sessione) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sala di prova per questa presentazione' });
+        return;
+      }
+      if (!sessione.isToken(regiaTokenFrom(req, url))) {
+        sendJson(res, 403, { ok: false, message: 'token mancante, scaduto, revocato o non valido' });
+        return;
+      }
+      const ip = clientIpFrom(req);
+      const limit = comandoLimiter.check(ip);
+      if (!limit.allowed) {
+        sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
+        return;
+      }
+      readJsonBodyLimited(req)
+        .then((bodyResult) => {
+          if (!bodyResult.ok) {
+            sendJson(res, bodyResult.reason === 'too-large' ? 413 : 400, {
+              ok: false,
+              message: bodyResult.reason === 'too-large' ? 'corpo della richiesta troppo grande' : 'JSON non valido',
+            });
+            return;
+          }
+          const result = applySalaProvaCommand(sessione, bodyResult.body as unknown as SalaProvaCommand);
+          sendJson(res, result.ok ? 200 : 400, result);
+        })
+        .catch((err) => sendInternalError(res, err));
+      return;
+    }
+
+    if (method === 'GET' && action === 'eventi') {
+      if (!sessione) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sala di prova per questa presentazione' });
+        return;
+      }
+      const token = regiaTokenFrom(req, url);
+      if (!sessione.isToken(token)) {
+        sendJson(res, 403, { ok: false, message: 'token mancante, scaduto, revocato o non valido' });
+        return;
+      }
+      startSse(req, res, sessione, () => sessione.snapshot(), {
+        isStillAuthorized: () => sessione.isToken(token),
+        heartbeatMs: sseHeartbeatMs,
+      });
+      return;
+    }
+
+    if (method === 'GET' && action === 'rapporto.md') {
+      if (!sessione) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sala di prova per questa presentazione' });
+        return;
+      }
+      if (!sessione.isToken(regiaTokenFrom(req, url))) {
+        sendJson(res, 403, { ok: false, message: 'token mancante, scaduto, revocato o non valido' });
+        return;
+      }
+      const markdown = sessione.esportaRapporto();
+      res.writeHead(200, withSecurity(NON_HTML_CSP, {
+        'content-type': 'text/markdown; charset=utf-8',
+        'content-disposition': 'attachment; filename="resoconto-sala-di-prova.md"',
+        'cache-control': 'no-store',
+      }));
+      res.end(markdown);
       return;
     }
   }

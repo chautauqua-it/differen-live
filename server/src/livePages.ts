@@ -25,7 +25,7 @@ function embedJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
-const BASE_CSS = `
+export const BASE_CSS = `
   :root {
     color-scheme: dark;
     --bg: #111317;
