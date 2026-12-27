@@ -87,6 +87,19 @@ export function presentazioneDelLink(token: string, deps: OpenLinkDeps): string 
   return resolved.ok ? resolved.payload.presentationId : undefined;
 }
 
+/**
+ * Presentazione E destinatario di un link ancora valido (firma, scadenza,
+ * revoca), senza scrivere nel registro degli accessi: per «la presentazione
+ * che continua da sola», dove il link resta l'unica autorizzazione del
+ * destinatario anche per fare o rileggere le domande (non solo per la
+ * prima apertura). Isolamento fra destinatari: ogni chiamata usa SEMPRE
+ * questo `recipientId`, mai uno scelto dal chiamante.
+ */
+export function destinatarioDelLink(token: string, deps: OpenLinkDeps): { presentationId: string; recipientId: string } | undefined {
+  const resolved = resolveLink(token, deps);
+  return resolved.ok ? { presentationId: resolved.payload.presentationId, recipientId: resolved.payload.recipientId } : undefined;
+}
+
 export function revokeLink(
   presentationId: string,
   recipientId: string,

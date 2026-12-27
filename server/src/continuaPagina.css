@@ -1,0 +1,74 @@
+/* Stessi colori e stesse forme delle altre pagine di amministrazione
+   (versioniPagina.css, pannello/modelli.css): coerenza, nessuna dipendenza nuova. */
+:root {
+  color-scheme: dark;
+  --bg: #111317;
+  --panel: #1b1e24;
+  --fg: #eef0f3;
+  --muted: #a3acb8;
+  --accent: #7aa2f7;
+  --bordo: #56617a;
+  --danger: #f0858d;
+  --ok: #7fbf7f;
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); line-height: 1.45; overflow-wrap: anywhere;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+header, main { max-width: 46rem; margin: 0 auto; padding: 0 1rem; }
+header { display: flex; align-items: center; justify-content: space-between; min-height: 3.6rem; }
+main { padding-bottom: 4rem; }
+main:focus { outline: none; }
+.marca { margin: 0; color: var(--muted); }
+h1 { font-size: 1.9rem; margin: 0.6rem 0; }
+h2 { font-size: 1.2rem; margin: 0; }
+section { margin-top: 2.4rem; }
+section > h2 { margin-bottom: 0.8rem; }
+.intro, .nota { color: var(--muted); }
+
+button, input, select, textarea { font: inherit; color: var(--fg); }
+button { cursor: pointer; min-height: 2.8rem; padding: 0.4rem 1rem; border-radius: 0.5rem; border: 1px solid var(--bordo); background: transparent; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: 0.55; cursor: default; }
+.primario { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
+.pericolo { color: var(--danger); }
+.piano { border-color: transparent; color: var(--muted); }
+input:not([type='radio'], [type='checkbox']), select, textarea {
+  width: 100%; min-height: 2.8rem; padding: 0.5rem 0.7rem; border-radius: 0.5rem;
+  border: 1px solid var(--bordo); background: var(--panel);
+}
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.riga { display: grid; grid-template-columns: 14rem 1fr; align-items: center; gap: 0.8rem; margin-bottom: 0.6rem; }
+
+ul { list-style: none; margin: 0; padding: 0; }
+.azioni { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+
+#avviso { min-height: 1.45em; margin: 0; }
+#avviso[data-errore] { color: var(--danger); }
+.salta { position: absolute; left: -99rem; }
+.salta:focus { left: 1rem; top: 0.5rem; z-index: 1; background: var(--bg); color: var(--accent); padding: 0.5rem; }
+
+/* --- Specifiche di questa pagina ---------------------------------------- */
+#domande-elenco > li, #riusabili-elenco > li {
+  padding: 0.9rem 0; border-top: 1px solid #333945; display: flex; flex-direction: column; gap: 0.4rem;
+}
+#domande-elenco > li:last-child, #riusabili-elenco > li:last-child { border-bottom: 1px solid #333945; }
+.scheda-testa { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+.scheda-data { color: var(--muted); font-size: 0.8rem; }
+.scheda-testo { font-weight: 600; }
+.scheda-stato { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
+.scheda-stato[data-stato='risposta-automatica'] { color: var(--ok); }
+.scheda-stato[data-stato='girata'] { color: #e5c07b; }
+.scheda-stato[data-stato='errore'] { color: var(--danger); }
+.scheda-risposta { white-space: pre-line; background: var(--panel); border-radius: 0.5rem; padding: 0.6rem 0.8rem; }
+.scheda-citazione { color: var(--muted); font-size: 0.85rem; }
+.scheda-form { display: flex; gap: 0.5rem; margin-top: 0.4rem; }
+.scheda-form textarea { flex: 1; min-height: 3.2rem; }
+
+@media (max-width: 32rem) {
+  .riga { grid-template-columns: 1fr; gap: 0.3rem; }
+  .azioni button { flex: 1 1 auto; }
+  .scheda-form { flex-direction: column; }
+}

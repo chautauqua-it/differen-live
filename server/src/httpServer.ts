@@ -18,13 +18,17 @@
 import { createReadStream, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { openLink, presentazioneDelLink, downloadMarkedPdf, lookupCopyCode, type DownloadPdfDeps } from './service.ts';
+import { openLink, presentazioneDelLink, destinatarioDelLink, downloadMarkedPdf, lookupCopyCode, type DownloadPdfDeps } from './service.ts';
 import type { AccessLog } from './accessLog.ts';
 import type { LlmProvider } from '../../copione/src/provider.ts';
 import type { GestoreModelli } from '../../copione/src/modelli/gestore.ts';
 import { creaImpostazioni, type Impostazioni } from './impostazioni.ts';
 import { creaVersioniApi, type VersioniApi } from './versioniApi.ts';
+import { creaContinuaApi, creaContinuaPubblico, type ContinuaApi, type ContinuaPubblico, type LimitiContinua } from './continuaApi.ts';
+import type { ContinuaStore, GestoreDomandaGirata } from './continuaStore.ts';
 import { loadParsedPresentation, percorsoFileMarchio } from './presentationContent.ts';
+import { linguaDi } from '../../copione/src/versioni.ts';
+import { importHype } from '../../client/src/hype/hype.ts';
 import {
   LiveRegistry,
   TooManySessionsError,
@@ -92,6 +96,13 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   provaReazioneTimeoutMs?: number;
   /** Cartella delle presentazioni (dove vivono gli `<id>.hype.md`): se c'è, abilita «Una storia, molte versioni» su /versioni/*; le versioni nascono lì accanto, mai altrove. */
   cartellaPresentazioni?: string;
+  /** Se presente, abilita «la presentazione che continua da sola» su /continua/* e sulle domande del link personale (/p/<link>/domanda*). */
+  continuaStore?: ContinuaStore;
+  /** Modello per «dopo-incontro» quando manca il pannello Impostazioni › Modelli (come `domandaProvider`). */
+  continuaProvider?: LlmProvider;
+  /** Punto di aggancio per un connettore futuro (email, webhook…): vedi continuaStore.ts. */
+  onDomandaGirata?: GestoreDomandaGirata;
+  continuaLimiti?: LimitiContinua;
 }
 
 const VOTER_COOKIE = 'differen_live_voter';
@@ -304,10 +315,21 @@ export function createHttpServer(deps: HttpServerDeps): Server {
   const versioniApi =
     deps.cartellaPresentazioni &&
     creaVersioniApi({ presentations: deps.presentations, cartellaPresentazioni: deps.cartellaPresentazioni, modelli: deps.modelli, adminKey: deps.adminKey });
+  const continuaDeps = deps.continuaStore && {
+    presentations: deps.presentations,
+    store: deps.continuaStore,
+    modelli: deps.modelli,
+    provider: deps.continuaProvider,
+    adminKey: deps.adminKey,
+    onDomandaGirata: deps.onDomandaGirata,
+    limiti: deps.continuaLimiti,
+  };
+  const continuaApi = continuaDeps && creaContinuaApi(continuaDeps);
+  const continuaPubblico = continuaDeps && creaContinuaPubblico(continuaDeps);
 
   return createServer((req, res) => {
     try {
-      handleRequest(req, res, deps, comandoLimiter, votoLimiter, domandaLimiters, sseHeartbeatMs, impostazioni, versioniApi);
+      handleRequest(req, res, deps, comandoLimiter, votoLimiter, domandaLimiters, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico);
     } catch (err) {
       sendInternalError(res, err);
     }
@@ -324,6 +346,8 @@ function handleRequest(
   sseHeartbeatMs: number,
   impostazioni?: Impostazioni,
   versioniApi?: VersioniApi,
+  continuaApi?: ContinuaApi,
+  continuaPubblico?: ContinuaPubblico,
 ): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
   const method = req.method ?? 'GET';
@@ -335,6 +359,11 @@ function handleRequest(
 
   if (versioniApi && /^\/versioni(\/|$)/.test(url.pathname)) {
     versioniApi(req, res, url.pathname).catch((err) => sendInternalError(res, err));
+    return;
+  }
+
+  if (continuaApi && /^\/continua(\/|$)/.test(url.pathname)) {
+    continuaApi(req, res, url.pathname).catch((err) => sendInternalError(res, err));
     return;
   }
 
@@ -415,6 +444,23 @@ function handleRequest(
       return;
     }
 
+    // «La presentazione che continua da sola»: elenco delle PROPRIE domande,
+    // prima del catch-all `viewMatch` sotto (che altrimenti intercetterebbe
+    // anche "/p/<token>/domande" trattandolo come un token con suffisso).
+    if (continuaPubblico) {
+      const domandeListMatch = url.pathname.match(/^\/p\/([^/]+)\/domande$/);
+      if (domandeListMatch) {
+        const dest = destinatarioDelLink(decodifica(domandeListMatch[1]), deps);
+        if (!dest) {
+          sendJson(res, 404, { ok: false, message: 'il link non è valido, è scaduto o è stato revocato' });
+          return;
+        }
+        const r = continuaPubblico.lista(dest.presentationId, dest.recipientId);
+        sendJson(res, r.status, r.body);
+        return;
+      }
+    }
+
     const viewMatch = url.pathname.match(/^\/p\/(.+)$/);
     if (viewMatch) {
       const token = decodeURIComponent(viewMatch[1]);
@@ -423,7 +469,23 @@ function handleRequest(
       if ((req.headers.accept ?? '').includes('text/html')) {
         const senzaCopia = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
         const parsed = result.status === 200 ? loadParsedPresentation(deps.presentations, result.body.presentationId ?? '') : undefined;
-        if (parsed) sendHtml(res, 200, renderLetturaPage(mazzoPubblico(parsed)), senzaCopia);
+        if (parsed) {
+          const continuaInfo = deps.continuaStore && result.status === 200 && result.body.presentationId
+            ? (() => { const s = deps.continuaStore!.leggi(result.body.presentationId!); return { disponibile: s.abilitata && !s.chiusa }; })()
+            : { disponibile: false };
+          // La lingua dell'interfaccia del destinatario segue quella della presentazione (linguaDi): la risposta
+          // automatica arriva nella stessa lingua, vedi continuaApi.ts.
+          let lingua: 'it' | 'en' = 'it';
+          const markdownAttuale = result.body.presentationId ? deps.presentations.load(result.body.presentationId) : undefined;
+          if (markdownAttuale !== undefined) {
+            try {
+              lingua = linguaDi(importHype(markdownAttuale, result.body.presentationId!, parsed.title ?? ''));
+            } catch {
+              // Un file che il lettore a blocchi rifiuta non deve rompere la lettura: resta l'italiano.
+            }
+          }
+          sendHtml(res, 200, renderLetturaPage(mazzoPubblico(parsed), { continua: continuaInfo, lingua }), senzaCopia);
+        }
         else {
           const [stato, testo] = result.status === 410
             ? [410, 'Chi te l’ha inviata ha chiuso l’accesso. Se ti serve ancora, chiedi un nuovo link.']
@@ -435,6 +497,49 @@ function handleRequest(
         return;
       }
       sendJson(res, result.status, result.body);
+      return;
+    }
+  }
+
+  // --- «La presentazione che continua da sola»: azioni POST sul link personale.
+  // Il link firmato resta l'unica autorizzazione, anche qui (mai un cookie o
+  // un id scelto dal chiamante): `destinatarioDelLink` ricontrolla firma,
+  // scadenza e revoca a ogni chiamata, come per la vista e il PDF.
+  if (continuaPubblico) {
+    const domandaAzioneMatch = url.pathname.match(/^\/p\/([^/]+)\/domanda\/([^/]+)\/(gira|annulla)$/);
+    if (domandaAzioneMatch && method === 'POST') {
+      const dest = destinatarioDelLink(decodifica(domandaAzioneMatch[1]), deps);
+      if (!dest) {
+        sendJson(res, 404, { ok: false, message: 'il link non è valido, è scaduto o è stato revocato' });
+        return;
+      }
+      const domandaId = decodifica(domandaAzioneMatch[2]);
+      const azione = domandaAzioneMatch[3] === 'gira' ? continuaPubblico.gira(dest.presentationId, dest.recipientId, domandaId) : continuaPubblico.annulla(dest.presentationId, dest.recipientId, domandaId);
+      azione.then((r) => sendJson(res, r.status, r.body)).catch((err) => sendInternalError(res, err));
+      return;
+    }
+
+    const domandaNuovaMatch = url.pathname.match(/^\/p\/([^/]+)\/domanda$/);
+    if (domandaNuovaMatch && method === 'POST') {
+      const dest = destinatarioDelLink(decodifica(domandaNuovaMatch[1]), deps);
+      if (!dest) {
+        sendJson(res, 404, { ok: false, message: 'il link non è valido, è scaduto o è stato revocato' });
+        return;
+      }
+      readJsonBodyLimited(req)
+        .then((bodyResult) => {
+          if (!bodyResult.ok) {
+            sendJson(res, bodyResult.reason === 'too-large' ? 413 : 400, {
+              ok: false,
+              message: bodyResult.reason === 'too-large' ? 'corpo della richiesta troppo grande' : 'JSON non valido',
+            });
+            return;
+          }
+          continuaPubblico
+            .creaDomanda(dest.presentationId, dest.recipientId, bodyResult.body.testo, req)
+            .then((r) => sendJson(res, r.status, r.body));
+        })
+        .catch((err) => sendInternalError(res, err));
       return;
     }
   }

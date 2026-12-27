@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>differen live! — La presentazione che continua da sola</title>
+<link rel="stylesheet" href="/continua/assets/continua.css">
+</head>
+<body>
+<a class="salta" href="#contenuto">Vai al contenuto</a>
+<header>
+  <p class="marca">differen live!</p>
+  <button type="button" id="esci" class="piano" hidden>Esci</button>
+</header>
+<main id="contenuto" tabindex="-1">
+  <h1>La presentazione che continua da sola</h1>
+  <p id="avviso" role="status" aria-live="polite"></p>
+
+  <form id="accesso" hidden>
+    <p>Per accenderla e gestire le domande serve la chiave di amministrazione del servizio.</p>
+    <label for="accesso-chiave">Chiave di amministrazione</label>
+    <input id="accesso-chiave" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primario">Entra</button>
+  </form>
+
+  <div id="pannello" hidden>
+    <p class="intro">Presentazione: <strong id="titolo-presentazione">…</strong>. Dopo l'incontro, chi ha un link personale può fare domande; questa pagina decide che cosa può rispondere da sola e gestisce le domande che restano per te.</p>
+
+    <section aria-labelledby="t-stato">
+      <h2 id="t-stato">Stato</h2>
+      <div class="riga"><label for="attiva">Domande attive sul link personale</label><input type="checkbox" id="attiva"></div>
+      <p id="stato-modello"></p>
+      <p id="stato-approvazione"></p>
+      <div class="azioni">
+        <button type="button" id="approva" class="primario">Approva i contenuti attuali per le risposte automatiche</button>
+        <button type="button" id="chiudi" class="pericolo">Chiudi definitivamente</button>
+      </div>
+      <div class="riga"><label for="conservazione-giorni">Conservazione (giorni)</label><input type="number" id="conservazione-giorni" min="1" step="1"><button type="button" id="conservazione-salva">Salva</button></div>
+      <details>
+        <summary>Elimina tutti i dati di questa presentazione</summary>
+        <p>Cancella per sempre domande, risposte e risposte riusabili salvate. Non si può annullare.</p>
+        <button type="button" id="elimina-tutto" class="pericolo">Elimina tutto</button>
+      </details>
+    </section>
+
+    <section aria-labelledby="t-domande">
+      <h2 id="t-domande">Domande</h2>
+      <p id="domande-vuoto" hidden>Nessuna domanda ancora.</p>
+      <ul id="domande-elenco"></ul>
+    </section>
+
+    <section aria-labelledby="t-riusabili">
+      <h2 id="t-riusabili">Risposte approvate per il riuso</h2>
+      <p id="riusabili-vuoto" hidden>Nessuna, ancora.</p>
+      <ul id="riusabili-elenco"></ul>
+    </section>
+  </div>
+</main>
+<script type="application/json" id="config">{"presentationId": __PRESENTATION_ID__}</script>
+<script src="/continua/assets/continua.js"></script>
+</body>
+</html>
