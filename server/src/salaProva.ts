@@ -266,11 +266,11 @@ export class SalaProvaSession extends EventEmitter {
     roundInCorso += 1;
     round.timer = setTimeout(() => {
       round.controller.abort();
-      this.finisciRicerca(round, undefined, `Tempo massimo di ${Math.round(this.timeoutMs / 1000)} secondi superato. Riprova o salta.`);
+      this.finisciRicerca(round, undefined, `Tempo massimo di ${Math.round(this.timeoutMs / 1000)} secondi superato. Chiudi e riprova.`);
     }, this.timeoutMs);
 
     const narrazione = this.narrazioni.get(this.currentIndex) ?? '';
-    decidiInterruzione({ slideCorrente: numero, materiale: this.materiale, narrazione, provider: this.provider!, signal: round.controller.signal }).then(
+    decidiInterruzione({ slideCorrente: numero, materiale: this.materiale, narrazione, precedenti: this.registro, provider: this.provider!, signal: round.controller.signal }).then(
       (interruzione) => this.finisciRicerca(round, interruzione ?? undefined, undefined),
       (err: unknown) => {
         if (round.cercaRisolta) return;
@@ -358,9 +358,10 @@ export class SalaProvaSession extends EventEmitter {
       this.finalizzaRisposta(round, reazioneDiRiserva(round.interruzione!.persona));
     }, this.reazioneTimeoutMs);
 
-    const narrazione = this.narrazioni.get(round.interruzione.slide - 1) ?? '';
+    const narrazione = this.narrazioni.get(round.slide - 1) ?? '';
     reagisciARisposta({
       interruzione: round.interruzione,
+      slideCorrente: round.slide,
       materiale: this.materiale,
       narrazione,
       risposta,

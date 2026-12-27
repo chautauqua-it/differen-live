@@ -227,3 +227,30 @@ test('generaRapportoMarkdown: slide per slide, con modifica proposta e persone m
   assert.match(md, /\(nessuna, o data a voce senza trascriverla\)/);
   assert.match(md, new RegExp(`Non sono mai intervenuti: ${NOME_PERSONA.tecnico}, ${NOME_PERSONA['chi-firma']}\\.`));
 });
+
+test('decidiInterruzione: si può citare ciò che è detto a voce, ma solo per la slide corrente', async () => {
+  const risposta = (slide: number) =>
+    JSON.stringify({ interrompe: true, persona: 'scettico', slide, punto: 'lo garantiamo a tutti da subito', domanda: 'Chi lo garantisce?', modifica: 'Dire chi lo garantisce.' });
+  const chiedi = (slide: number) =>
+    decidiInterruzione({
+      slideCorrente: 2,
+      materiale: MATERIALE,
+      narrazione: 'Questo lo garantiamo a tutti da subito.',
+      provider: { name: 'voce', generate: async () => risposta(slide) },
+    });
+  assert.equal((await chiedi(2))?.punto, 'lo garantiamo a tutti da subito');
+  assert.equal(await chiedi(1), null);
+});
+
+test('decidiInterruzione: le domande già fatte arrivano al pubblico, senza le risposte', async () => {
+  let visto = '';
+  const precedenti = [{ persona: 'tecnico' as const, domanda: 'Serve la tessera?', risposta: 'RISPOSTA-PRIVATA' }];
+  await decidiInterruzione({
+    slideCorrente: 1,
+    materiale: MATERIALE,
+    precedenti,
+    provider: { name: 'memoria', generate: async (o) => { visto = o.prompt; return '{"interrompe": false}'; } },
+  });
+  assert.match(visto, /Serve la tessera\?/);
+  assert.doesNotMatch(visto, /RISPOSTA-PRIVATA/);
+});

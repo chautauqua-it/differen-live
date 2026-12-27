@@ -329,7 +329,7 @@ function handleRequest(
   // --- Asset statici del canale Live (CSS/JS, CSP senza inline) -----------
   const assetMatch = url.pathname.match(/^\/live\/assets\/([a-zA-Z0-9_.-]+)$/);
   if (assetMatch && method === 'GET') {
-    const asset = LIVE_ASSETS[assetMatch[1]];
+    const asset = Object.hasOwn(LIVE_ASSETS, assetMatch[1]) ? LIVE_ASSETS[assetMatch[1]] : undefined;
     if (!asset) {
       sendJson(res, 404, { ok: false, message: 'asset sconosciuto' });
       return;
@@ -342,7 +342,7 @@ function handleRequest(
   // --- Asset statici della sala di prova ----------------------------------
   const provaAssetMatch = url.pathname.match(/^\/prova\/assets\/([a-zA-Z0-9_.-]+)$/);
   if (provaAssetMatch && method === 'GET') {
-    const asset = PROVA_ASSETS[provaAssetMatch[1]];
+    const asset = Object.hasOwn(PROVA_ASSETS, provaAssetMatch[1]) ? PROVA_ASSETS[provaAssetMatch[1]] : undefined;
     if (!asset) {
       sendJson(res, 404, { ok: false, message: 'asset sconosciuto' });
       return;

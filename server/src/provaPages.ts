@@ -92,7 +92,7 @@ export function getProvaJs(): string {
   function setStatus(s) { if (statusDotEl) statusDotEl.dataset.state = s; if (statusTextEl) statusTextEl.textContent = s; }
 
   var msgEl = document.getElementById('sp-messaggio');
-  function comanda(azione, extra) {
+  function invia(azione, extra) {
     msgEl.textContent = '';
     return fetch(comandoUrl, {
       method: 'POST',
@@ -104,15 +104,27 @@ export function getProvaJs(): string {
     }).catch(function () { msgEl.textContent = 'Connessione assente, riprova.'; return false; });
   }
 
-  document.getElementById('sp-indietro').addEventListener('click', function () { comanda('indietro'); });
-  document.getElementById('sp-avanti').addEventListener('click', function () { comanda('avanti'); });
-
   var narrazioneEl = document.getElementById('sp-narrazione-testo');
   var narrazioneTimer = null;
+  var slideMostrata = -1;
+  function salvaNarrazione() {
+    clearTimeout(narrazioneTimer);
+    narrazioneTimer = null;
+    return invia('narra', { testo: narrazioneEl.value });
+  }
   narrazioneEl.addEventListener('input', function () {
     clearTimeout(narrazioneTimer);
-    narrazioneTimer = setTimeout(function () { comanda('narra', { testo: narrazioneEl.value }); }, 500);
+    narrazioneTimer = setTimeout(salvaNarrazione, 500);
   });
+
+  // Prima il testo ancora da salvare: dopo «Avanti» finirebbe sulla slide sbagliata.
+  function comanda(azione, extra) {
+    if (narrazioneTimer === null) return invia(azione, extra);
+    return salvaNarrazione().then(function (ok) { return ok ? invia(azione, extra) : false; });
+  }
+
+  document.getElementById('sp-indietro').addEventListener('click', function () { comanda('indietro'); });
+  document.getElementById('sp-avanti').addEventListener('click', function () { comanda('avanti'); });
 
   document.getElementById('sp-chiedi').addEventListener('click', function () { comanda('chiedi-interruzione'); });
   document.getElementById('sp-concludi').addEventListener('click', function () {
@@ -121,12 +133,25 @@ export function getProvaJs(): string {
 
   function scrivi(el, html) { if (el.spHtml !== html) { el.spHtml = html; el.innerHTML = html; } }
 
+  var faseMostrata = '';
+  var faseDal = 0;
+  var faseMassimo = 0;
+  function aggiornaSecondi() {
+    var el = document.getElementById('sp-secondi');
+    if (el) el.textContent = Math.min(faseMassimo, Math.max(0, Math.round((Date.now() - faseDal) / 1000))) + ' s (massimo ' + faseMassimo + ' s)';
+  }
+  setInterval(aggiornaSecondi, 1000);
+
   function renderFase(snap) {
     var el = document.getElementById('sp-fase');
     var f = snap.fase;
     var chiedi = document.getElementById('sp-chiedi');
     chiedi.disabled = !!f || snap.tentata || !snap.modelloDisponibile || snap.conclusa;
     chiedi.textContent = snap.tentata && !f ? 'Il pubblico si è già espresso su questa slide' : 'Chiedi al pubblico';
+    // Ridisegnare a ogni evento cancellerebbe la risposta che si sta scrivendo.
+    var chiave = f ? JSON.stringify([f.stato, f.interruzione, f.errore]) : '';
+    if (chiave === faseMostrata) return;
+    faseMostrata = chiave;
     if (!f) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
     if (f.stato === 'cercando') {
@@ -156,8 +181,9 @@ export function getProvaJs(): string {
         '<div class="sp-azioni-row"><button class="sp-btn" id="sp-chiudi-errore" type="button">Chiudi</button></div>';
       document.getElementById('sp-chiudi-errore').addEventListener('click', function () { comanda('annulla-interruzione'); });
     }
-    var secEl = document.getElementById('sp-secondi');
-    if (secEl) secEl.textContent = f.secondi + ' s (massimo ' + f.tempoMassimoSecondi + ' s)';
+    faseDal = Date.now() - f.secondi * 1000;
+    faseMassimo = f.tempoMassimoSecondi;
+    aggiornaSecondi();
   }
 
   function schedaRegistro(v) {
@@ -178,7 +204,10 @@ export function getProvaJs(): string {
     document.getElementById('sp-contatore').textContent = (snap.currentIndex + 1) + ' / ' + snap.totalSlides;
     var slideEl = document.getElementById('sp-slide');
     scrivi(slideEl, '<h2>' + escapeHtml(snap.slide.titolo || ('Slide ' + snap.slide.numero)) + '</h2><p>' + escapeHtml(snap.slide.testo || '(nessun testo)') + '</p>');
-    if (document.activeElement !== narrazioneEl) narrazioneEl.value = snap.narrazione || '';
+    if (slideMostrata !== snap.currentIndex || (document.activeElement !== narrazioneEl && narrazioneTimer === null)) {
+      narrazioneEl.value = snap.narrazione || '';
+    }
+    slideMostrata = snap.currentIndex;
     document.getElementById('sp-indietro').disabled = snap.currentIndex === 0 || !!snap.fase;
     document.getElementById('sp-avanti').disabled = snap.currentIndex >= snap.totalSlides - 1 || !!snap.fase;
     document.getElementById('sp-banner').hidden = snap.modelloDisponibile;

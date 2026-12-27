@@ -26,8 +26,8 @@ export const MAX_JSON_BODY_BYTES = 16 * 1024; // 16 KB: basta e avanza per coman
 // Sala di prova: presenter-only, un token di regia proprio (mai quello del Live).
 export const DEFAULT_PROVA_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 ore: una prova è una sessione di lavoro breve
 export const MAX_PROVA_SESSIONS = 50;
-export const DEFAULT_PROVA_TIMEOUT_MS = 30_000; // tempo massimo per decidere un'interruzione
-export const DEFAULT_PROVA_REAZIONE_TIMEOUT_MS = 20_000;
+export const DEFAULT_PROVA_TIMEOUT_MS = 60_000; // decidere un'interruzione può richiedere due stesure
+export const DEFAULT_PROVA_REAZIONE_TIMEOUT_MS = 40_000;
 export const MAX_PROVA_ROUND_INSIEME = 4; // in tutto il processo, come le domande dal vivo
 
 export class ConfigError extends Error {}

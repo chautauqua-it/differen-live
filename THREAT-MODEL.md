@@ -174,7 +174,7 @@ il modello possa ubbidirle: le difese principali stanno nel codice.
   Mitigazione: al massimo un'interruzione per slide (`tentate`), un solo
   round attivo per sessione, 4 chiamate al modello in corso in tutto il
   processo (contatore proprio, separato da quello delle slide dal vivo),
-  30 s massimo per decidere un'interruzione e 20 s per la reazione;
+  60 s massimo per decidere un'interruzione e 40 s per la reazione;
   annullamento, scadenza del token e sostituzione della sessione fermano
   sempre la chiamata in corso.
 - **Limite per IP aggirato scrivendo un `X-Forwarded-For` falso.**
@@ -344,7 +344,7 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
     automatici e una prova con un modello reale (27/12/2026, risposte e
     citazioni coerenti, nessuna nota riservata uscita). Con un fornitore
     lento, il tempo di ricerca/reazione osservato (8-21 s) si è avvicinato
-    ai tempi massimi configurati (30 s / 20 s): da rivedere se capita
+    ai tempi massimi configurati (60 s / 40 s): da rivedere se capita
     spesso in pratica. Il token della sala di prova usa lo stesso
     meccanismo (non lo stesso segreto) del token di regia del Live, con
     scadenza più breve (2 ore): un link condiviso per errore resta valido
