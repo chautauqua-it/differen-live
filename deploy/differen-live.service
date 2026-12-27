@@ -5,8 +5,9 @@
 #   - utente/gruppo dedicati "differen-live" già creati (useradd --system
 #     --no-create-home --shell /usr/sbin/nologin differen-live)
 #   - cartella dati /var/lib/differen-live creata e di proprietà di
-#     differen-live:differen-live (contiene revoche.json, aperture.jsonl e
-#     la sottocartella presentazioni/ con i file *.hype.md, sola lettura)
+#     differen-live:differen-live (0700: revoche, aperture, domande dei
+#     destinatari, chiavi cifrate dei modelli e la sottocartella
+#     presentazioni/, dove nascono anche le versioni approvate)
 #   - file /etc/differen-live/env (permessi 0600, root:differen-live o
 #     differen-live:differen-live) compilato a partire da
 #     differen-live.env.example — MAI il file di esempio in produzione
@@ -39,6 +40,10 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/var/lib/differen-live
+# I dati nuovi li legge solo il servizio.
+UMask=0077
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 # --- Indurimento aggiuntivo (ragionevole di default, non richiesto ma coerente) ---
 ProtectKernelTunables=true
