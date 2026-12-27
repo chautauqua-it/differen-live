@@ -47,6 +47,12 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 - `POST /prova/<id>/sessione` — crea una sala di prova.
 - `POST /prova/<id>/revoca` — invalida subito il token della sala di prova.
 - `GET /verifica-copia/<codice>` — risale al destinatario di un PDF.
+- `/versioni/api/*` — «Una storia, molte versioni»: propone, esclude/
+  rimette una slide, approva (scrive il file). Stesso schema di
+  `/impostazioni/api/*`: la chiave si scambia con un cookie di sessione
+  (`/versioni/api/accesso`) protetto da CSRF, oppure `X-Admin-Key`
+  diretto per gli script. La pagina `/versioni/<id>` è raggiungibile da
+  tutti ma vuota finché l'API non riconosce chi la apre.
 - `/impostazioni/api/*` — modelli, chiavi, scelte e limiti. Dal browser la
   chiave si scambia con un cookie di sessione (`/impostazioni/api/accesso`).
   La pagina `/impostazioni/modelli` è raggiungibile da tutti ma vuota.
@@ -82,6 +88,36 @@ comunque contenuto non destinato ai log).
    sessioni, revoca token, legge il registro. Compromissione = controllo
    totale del servizio (ma non delle credenziali di sistema: il processo
    gira come utente dedicato, senza privilegi — vedi `deploy/*.service`).
+
+## 3bis. «Una storia, molte versioni»
+
+- **Superficie**: `/versioni/<id>` (pagina), `/versioni/assets/*` (CSS/JS),
+  `/versioni/api/*` (accesso, stato, proponi, escludi, includi, approva).
+  Abilitata solo se il servizio ha una `cartellaPresentazioni` configurata
+  (produzione: `DIFFEREN_LIVE_PRESENTATIONS_DIR`); altrimenti le rotte non
+  esistono.
+- **Dati**: titolo e testo libero delle slide (mai le note del relatore,
+  mai tabelle/widget/SVG/immagini/codice: quei blocchi non arrivano mai al
+  modello, vedi copione/src/versioni.ts) e il pubblico scelto (testo
+  libero, facoltativo) vanno al modello configurato per il compito
+  «versioni», con le stesse regole «resta in casa/va fuori» degli altri
+  compiti.
+- **Scrittura**: solo dopo «Approva», confinata alla cartella delle
+  presentazioni, mai sovrascrive un file esistente senza conferma
+  esplicita (`SovrascritturaNonConfermataError` -> 409 con
+  `serveConferma`); se l'originale è cambiato dopo la proposta, l'approvazione
+  si rifiuta (409) invece di scrivere su basi non più valide.
+- **Controllo accessi**: creazione e approvazione richiedono la chiave di
+  amministrazione (sessione con CSRF, o `X-Admin-Key` diretto) — stesso
+  livello delle altre operazioni di amministrazione.
+- **DoS/abuso**: una generazione alla volta per processo
+  (`PROPONI_TIMEOUT_MS`, 90 s: oltre quel tempo il codice degrada da solo
+  alla modalità senza modello, mai un errore secco), tetto di proposte in
+  memoria, stesso limite di richieste per IP/sessione di `/impostazioni`.
+- **Dal vivo**: «mi restano N minuti» (`tempo-proponi/conferma/annulla`
+  su `/live/<id>/comando`) usa il token di regia già esistente, nessuna
+  superficie nuova; la proposta vive solo in `PresenterSnapshot`, mai nello
+  stato pubblico.
 
 ## 4. Rischi e mitigazioni
 

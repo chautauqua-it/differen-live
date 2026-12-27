@@ -34,8 +34,30 @@ commenti HTML su una riga, che Hype nasconde:
 | `passi` | elenco, o un widget | le voci compaiono una alla volta con «Avanti» |
 | `tela` | disegno, immagine, tabella o elenco | la mappa su cui si entra con lo zoom |
 | `luogo` | la slide stessa | il punto della tela in cui si trova la slide |
+| `versione` | nessuna, sta nella prima slide | provenienza della versione (vedi sotto) |
 
 `live-data` e `poll` restano come prima.
+
+### Versione
+
+Una versione (durata, pubblico, lingua) nasce da un originale che non cambia
+mai: `<!-- differen-live:versione {...} -->` sta nella prima slide del file
+generato, prima di tutto il resto, senza un'alternativa statica (come
+`marchio`). Il JSON porta:
+
+| Campo | Contenuto |
+| --- | --- |
+| `originale` | id della presentazione di partenza |
+| `improntaOriginale` | sha256 (16 esadecimali) del file originale al momento della generazione |
+| `durataMinutiRichiesti`, `durataMinutiStimata` | quanto chiesto e quanto stimato dal codice |
+| `pubblico`, `lingua` | la richiesta che ha generato questa versione |
+| `slideOriginali` | numeri (1-based) delle slide dell'originale incluse, in ordine |
+| `generato` | data e ora ISO della generazione |
+
+Se l'originale cambia dopo, l'impronta non corrisponde più: la versione
+risulta «da aggiornare» (`node copione/src/cli.ts versione stato <versione> <originale>`),
+ma resta leggibile e presentabile: non si rompe nulla, si sa solo che non
+è più allineata.
 
 ### Widget
 

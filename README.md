@@ -21,11 +21,11 @@ Made to be a companion to [Hype](https://github.com/omacom/hype), the presentati
 - **Your own models**: a settings page to connect OpenAI-compatible servers (Ollama, llama.cpp and vLLM included), Anthropic and Google, with a choice per task, a try-out, and a label that says whether data stays home.
 - **Marked PDF**: every download carries a visible and an invisible code for its recipient.
 - **Rehearsal room**: before the real thing, an audience of three agents (Sceptic, Engineer, Decision-maker) follows your slides. You can type what you would say out loud; at most one of the three interrupts per slide, with a short question that quotes the slide, and reacts once you answer (in writing, or marked as answered out loud). At the end, a report lists, slide by slide, where each one got stuck, why, and what they would change — downloadable as Markdown. The audience only ever sees the public slide content and what you typed for the voice: never your speaker notes. Presenter-only, with its own token, independent from a Live session; needs a model assigned to the "rehearsal room" task in Models, or it stays off with a clear explanation.
+- **One story, many versions**: from an original deck that never changes, get a version for a given duration, audience and language. It starts as a proposal — slide by slide (kept, shortened, translated, dropped, and why) — you can put a slide back in or take it out, and only then does the file get written, next to the original, never overwriting without an explicit confirmation. Numbers, dates, units and links are checked by code, never invented, with at most two drafts and a fallback to the original text, flagged, if a rewrite does not pass; tables, widgets, drawings, images and code are never touched. Speaker notes are copied as-is, never translated. Live, saying "I have N minutes left" works out a shorter path on the spot, no model, with a preview to confirm or cancel. Needs a model assigned to the "versions" task in Models, or it still works for duration alone, with audience and language explained as off. Review page at `/versioni/<id>` (admin key); also `node copione/src/cli.ts versione proponi|scrivi|stato`.
 
 ## What is next
 
 - The deck that keeps answering after the meeting, only from approved content.
-- One story in many versions: by duration, audience and language.
 - From the room to the project: questions and decisions become tasks.
 - Widgets that refresh their data during the session.
 
@@ -65,7 +65,7 @@ You bring your own. Start the demo, open the models page it prints, enter the ke
 
 So far the three APIs have been tested against local stand-ins, not against the real services.
 
-- **One default, optional choices** for writing, checking, live slides and the rehearsal room, plus an optional fallback. A model that stays home never falls back to an external one: you get an error instead.
+- **One default, optional choices** for writing, checking, live slides, the rehearsal room and versions, plus an optional fallback. A model that stays home never falls back to an external one: you get an error instead.
 - **Try it** writes and checks a slide about an invented park, then says how long it took and whether it suits live slides.
 - **Stays home or goes to a provider** is worked out from the address, and checked again on every request.
 - **Keys** stay on the server, encrypted. You can replace or delete them, not read them back.
