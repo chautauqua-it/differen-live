@@ -15,7 +15,7 @@
 // una persona le ha vagliate una per una, restano valide anche se il file
 // cambia dopo.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -144,7 +144,13 @@ export class ContinuaStore {
   /** Conservazione su tutte le presentazioni, anche quelle che nessuno apre più. */
   pulisciTutto(ora: number = Date.now()): void {
     if (!existsSync(this.dir)) return;
-    for (const nome of readdirSync(this.dir)) if (nome.endsWith('.json')) this.leggi(nome.slice(0, -'.json'.length), ora);
+    for (const nome of readdirSync(this.dir)) {
+      // Una scrittura interrotta lascia una copia con dati personali: nessuno la rinominerà più.
+      if (nome.endsWith('.tmp') && (statSync(join(this.dir, nome), { throwIfNoEntry: false })?.mtimeMs ?? ora) < ora - ELABORAZIONE_MASSIMA_MS) unlinkSync(join(this.dir, nome));
+      const id = nome.slice(0, -'.json'.length);
+      // Un file estraneo non deve fermare la conservazione degli altri.
+      if (nome.endsWith('.json') && ID_PRESENTAZIONE_RE.test(id)) this.leggi(id, ora);
+    }
   }
 
   /** Lettura: applica la conservazione (scrivendo su disco se qualcosa è scaduto). */

@@ -45,6 +45,8 @@ const MAX_RISPOSTA_PERSONA = 2000;
 const PULIZIA_OGNI_MS = 6 * 60 * 60 * 1000;
 const PER_IP_LIMIT = { max: 30, windowMs: 60_000 };
 const PER_LINK_LIMIT = { max: 12, windowMs: 60_000 };
+/** Annullare toglie la domanda dal tetto totale, ma il modello è già partito: le annullate hanno un limite loro. */
+const ANNULLATE_LIMIT = { max: 10, windowMs: 24 * 60 * 60 * 1000 };
 
 export interface LimitiContinua {
   maxDomandaLunghezza?: number;
@@ -144,6 +146,7 @@ export interface ContinuaPubblico {
 export function creaContinuaPubblico(deps: ContinuaDeps): ContinuaPubblico {
   const perIp = new RateLimiter(PER_IP_LIMIT.max, PER_IP_LIMIT.windowMs);
   const perLink = new RateLimiter(PER_LINK_LIMIT.max, PER_LINK_LIMIT.windowMs);
+  const annullate = new RateLimiter(ANNULLATE_LIMIT.max, ANNULLATE_LIMIT.windowMs);
 
   const inCorso = new Map<string, AbortController>();
   const no = (status: number, codice: string, message: string) => ({ status, body: { ok: false, codice, message } });
@@ -269,8 +272,9 @@ export function creaContinuaPubblico(deps: ContinuaDeps): ContinuaPubblico {
     },
 
     async annulla(presentationId, recipientId, domandaId) {
-      const mia = deps.store.domandeDiDestinatario(presentationId, recipientId).some((d) => d.id === domandaId);
+      const mia = deps.store.domandeDiDestinatario(presentationId, recipientId).some((d) => d.id === domandaId && d.stato === 'in-elaborazione');
       if (mia) {
+        if (!annullate.check(`${presentationId}|${recipientId}`).allowed) return no(429, 'troppe', 'troppe domande annullate: aspetta la risposta');
         await deps.store.annullaDomanda(presentationId, domandaId, recipientId);
         inCorso.get(domandaId)?.abort();
       }

@@ -494,3 +494,25 @@ test('servizio di produzione: la funzione è collegata, con i dati nella cartell
   const deps = buildDeps({ DIFFEREN_LIVE_HMAC_SECRET: 'a1'.repeat(32), DIFFEREN_LIVE_ADMIN_KEY: 'b2'.repeat(24), DIFFEREN_LIVE_DATA_DIR: dir });
   assert.ok(deps.continuaStore instanceof ContinuaStore);
 });
+
+test('annullare non è un modo per chiamare il modello senza fine: oltre dieci al giorno per link, la domanda prosegue', async (t) => {
+  const provider = new Sospeso();
+  const { base, continuaStore } = await approvata(t, { continuaProvider: provider });
+  const token = link(SECRET, 'chi-annulla');
+  const stati: number[] = [];
+  let ultima: Promise<Esito> | undefined;
+  for (let i = 0; i < 11; i += 1) {
+    ultima = chiedi(base, 'POST', `/p/${token}/domanda`, {}, { testo: `Annullo ${i}?` });
+    // eslint-disable-next-line no-await-in-loop
+    while (continuaStore.leggi(ID).domande.length === 0) await new Promise((r) => setTimeout(r, 5));
+    const { id } = continuaStore.leggi(ID).domande[0];
+    // eslint-disable-next-line no-await-in-loop
+    stati.push((await chiedi(base, 'POST', `/p/${token}/domanda/${id}/annulla`, {}, {})).stato);
+    // eslint-disable-next-line no-await-in-loop
+    if (i < 10) await ultima;
+  }
+  assert.deepEqual(stati, [...Array<number>(10).fill(200), 429]);
+  provider.libera();
+  await ultima;
+  assert.equal(continuaStore.leggi(ID).domande.length, 1);
+});
