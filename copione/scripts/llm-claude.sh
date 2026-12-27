@@ -23,6 +23,15 @@
 #   e COPIONE_LLM_TIMEOUT_MS); qui c'è un timeout di riserva con `timeout`/
 #   `gtimeout` se disponibile, utile anche per un test manuale da riga di
 #   comando senza il chiamante Node.
+# - Il prompt passa da stdin, non dagli argomenti: può contenere testo del
+#   pubblico, che così non compare nell'elenco dei processi.
+# - `--safe-mode` + cartella vuota + `--no-session-persistence`: nessuna
+#   istruzione locale caricata e nessuna domanda salvata su disco.
+#   ATTENZIONE (verificato 27/12/2026): la CLI passa comunque al modello
+#   l'email dell'account e la cartella di lavoro, e non c'è un'opzione per
+#   toglierle. Va bene per prove in locale, NON per un evento pubblico.
+# - `timeout --foreground`: resta nel gruppo di processi del chiamante, così
+#   un annullamento ferma davvero anche `claude`.
 
 set -u
 
@@ -68,19 +77,23 @@ elif command -v gtimeout >/dev/null 2>&1; then
 fi
 
 OUT_FILE="$(mktemp)"
-trap 'rm -f "${OUT_FILE}"' EXIT
+# Cartella vuota: la CLI non trova CLAUDE.md, repository o file del progetto.
+WORK_DIR="$(mktemp -d)"
+trap 'rm -f "${OUT_FILE}"; rm -rf "${WORK_DIR}"' EXIT
+cd "${WORK_DIR}" || fail "cartella di lavoro temporanea non accessibile"
 
 if [ -n "${TIMEOUT_BIN}" ]; then
-  "${TIMEOUT_BIN}" "${TIMEOUT_SECS}s" \
+  "${TIMEOUT_BIN}" --foreground "${TIMEOUT_SECS}s" \
     "${CLAUDE_BIN}" -p \
       --model "${MODEL}" \
       --system-prompt "${SYSTEM}" \
       --tools "" \
       --strict-mcp-config \
       --disable-slash-commands \
+      --safe-mode \
+      --no-session-persistence \
       --output-format text \
-      "${PROMPT}" \
-      < /dev/null > "${OUT_FILE}" 2>/dev/null
+      <<< "${PROMPT}" > "${OUT_FILE}" 2>/dev/null
   RC=$?
 else
   "${CLAUDE_BIN}" -p \
@@ -89,9 +102,10 @@ else
       --tools "" \
       --strict-mcp-config \
       --disable-slash-commands \
+      --safe-mode \
+      --no-session-persistence \
       --output-format text \
-      "${PROMPT}" \
-      < /dev/null > "${OUT_FILE}" 2>/dev/null
+      <<< "${PROMPT}" > "${OUT_FILE}" 2>/dev/null
   RC=$?
 fi
 

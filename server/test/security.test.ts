@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import {
@@ -12,6 +12,7 @@ import {
   safeEqual,
   RateLimiter,
   readJsonBodyLimited,
+  clientIpFrom,
   ConfigError,
   MIN_HMAC_SECRET_BYTES,
   MIN_ADMIN_KEY_BYTES,
@@ -124,4 +125,9 @@ test('readJsonBodyLimited: JSON malformato restituisce invalid-json, non un\'ecc
     const body = await res.json();
     assert.equal(body.reason, 'invalid-json');
   });
+});
+
+test('clientIpFrom: usa l\'ultimo valore di X-Forwarded-For (quello di nginx), non quello scritto dal client', () => {
+  const req = { headers: { 'x-forwarded-for': '1.2.3.4, 203.0.113.9' }, socket: {} } as unknown as IncomingMessage;
+  assert.equal(clientIpFrom(req), '203.0.113.9');
 });

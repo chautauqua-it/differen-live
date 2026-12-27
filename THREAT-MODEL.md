@@ -16,13 +16,15 @@ Endpoint pubblici (nessuna autenticazione):
 - `GET /live/<id>/schermo`, `/vota` — pagine HTML statiche + asset CSS/JS.
 - `GET /live/<id>/eventi` — SSE, stato pubblico della presentazione.
 - `POST /live/<id>/voto` — un voto per persona (cookie), a un sondaggio aperto.
+- `POST /live/<id>/domanda`, `/domanda-voto` — domande del pubblico e voti (cookie).
 - `GET /live/<id>/qr-voto.svg` — QR dell'URL di voto.
 - `GET /p/<link-firmato>`, `/p/<link-firmato>/pdf` — vista/PDF con link
   firmato HMAC (nessun endpoint di enumerazione: senza il link, nulla).
 
 Endpoint con token di regia (nel link, non autenticazione forte):
 - `GET /live/<id>/relatore?token=...` — pagina + SSE con note del relatore.
-- `POST /live/<id>/comando` — cambia slide, apre/chiude sondaggi.
+- `POST /live/<id>/comando` — cambia slide, sondaggi, moderazione, slide dal vivo.
+- `GET /live/<id>/slide-dal-vivo.md` — slide nate dal vivo, con le note.
 
 Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 - `POST /live/<id>/sessione` — crea una sessione Live.
@@ -35,6 +37,8 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 |---|---|---|---|
 | Nome/ID del destinatario di un PDF | `AccessLog` (append-only, `aperture.jsonl`) | **Sì** | Solo chi ha la chiave di amministrazione (`/verifica-copia`) |
 | Voti ai sondaggi | `LiveSession` (in memoria) | **No** (anonimi: un `voterId` opaco da cookie, non legato a un nome) | Chiunque guardi lo schermo/i risultati (aggregati, mai per persona) |
+| Domande del pubblico | `DomandeLive` (in memoria) | **Possibile** (testo libero) | In attesa: solo relatore. Approvate: pubblico. Preparando una slide, il testo va al modello configurato. Scartate: cancellate |
+| Proposta di slide e note generate | `DomandeLive` (in memoria) | No | Solo relatore, fino a «Mostra»; le note restano solo sue |
 | Note del relatore | `ParsedSlide.notes` | No (contenuto editoriale) | Solo con token di regia valido |
 | Token di regia, chiave admin, segreto HMAC | env/memoria | No (credenziali, non dati personali) | Mai loggati, mai nelle risposte di errore |
 
@@ -86,7 +90,37 @@ comunque contenuto non destinato ai log).
   da `/live/assets/*`, dati per-richiesta in
   `<script type="application/json">` (non eseguibile, CSP non lo riguarda).
 
+### Domande del pubblico e modello (prompt injection)
+La domanda è testo non fidato che arriva a un modello. Si parte dall'idea che
+il modello possa ubbidirle: le difese principali stanno nel codice.
+- **Far uscire le note del relatore.**
+  Mitigazione: le note non sono nel materiale dato al modello, tranne le righe
+  «Fonte: …». Test: `domande.test.ts` controlla i prompt inviati.
+  Conseguenza: ciò che si scrive dopo «Fonte:» va considerato pubblicabile.
+- **Far dire cose false o scrivere testo a piacere sullo schermo.**
+  Mitigazione: citazioni parola per parola e numeri verificati dal codice,
+  email, link e percorsi estranei respinti, poi un secondo passaggio del
+  Verificatore; «Non abbiamo questo dato» è un testo fisso. Nulla va a schermo
+  senza «Mostra», legato all'id esatto della proposta vista.
+- **Far uscire dati dell'ambiente del modello.** Vedi §6, punto 7.
+- **Usare strumenti.** Il modello non ne ha.
+- **Rompere pagina o file esportato** (HTML, commenti, separatori, immagini).
+  Mitigazione: `testoSicuro` prima, `escapeHtml` e CSP dopo.
+- **Domande offensive visibili a tutti.**
+  Mitigazione: moderazione attiva all'avvio; caratteri invisibili e di
+  direzione tolti, così chi modera vede il testo vero.
+- **Capire dal canale pubblico che il relatore prepara qualcosa.**
+  Mitigazione: `/eventi` scrive solo se lo stato pubblico cambia.
+
 ### Denial of Service / abuso di risorse
+- **Domande a raffica o preparazioni senza fine.**
+  Mitigazione: 200 caratteri, 5 domande per persona, 200 in attesa e 50
+  pubbliche per sessione; 6 richieste ogni 10 s per persona e 60 per IP. Solo il
+  relatore avvia il modello: una preparazione per sessione, 4 nel processo, 45
+  secondi al massimo. Annullamento, tempo scaduto e revoca della regia fermano
+  anche i processi figli.
+- **Limite per IP aggirato scrivendo un `X-Forwarded-For` falso.**
+  Corretto il 27/12/2026: si usa l'ultimo valore, quello aggiunto da nginx.
 - **Sessioni Live create senza limite (memoria).**
   Mitigazione: `LiveRegistry` rifiuta nuove sessioni oltre `MAX_SESSIONS`
   (100); ricreare una sessione esistente resta permesso.
@@ -176,7 +210,25 @@ per comporre un percorso locale — non una richiesta in uscita).
    pubbliche non mostrano ancora media/codice/grafici delle slide, solo
    testo (vedi README, "Cosa manca").
 
+7. **Bloccante per un evento pubblico:** `copione/scripts/llm-claude.sh` usa la
+   CLI locale, che passa al modello l'email dell'account e la cartella di
+   lavoro, senza un'opzione per toglierle (verificato il 27/12/2026). I
+   controlli e l'anteprima riducono il rischio ma non lo azzerano: un dato
+   riscritto a parole sfugge al filtro. In pubblico serve un modello senza
+   contesto personale.
+8. L'identità del pubblico è un cookie: chi lo cancella può votare di nuovo o
+   riempire le domande in attesa, entro il limite per IP. I voti danno un
+   ordine, non un risultato certo.
+9. Il Verificatore può sbagliare su frasi senza numeri: l'ultima parola è del
+   relatore. Codice, immagini e grafici non sono nel materiale, quindi una
+   risposta che sta solo lì risulta «non abbiamo questo dato».
+10. Le domande possono contenere dati personali e vanno al fornitore del
+    modello: da valutare con chi segue la conformità, con un'informativa sulla
+    pagina, prima dell'uso con persone esterne.
+
 ## 7. Riferimenti
+
+- `copione/src/domandaSlide.ts`, `server/src/domande.ts` — domande e slide dal vivo.
 
 - `server/src/security.ts` — primitive (segreti, rate limit, corpo limitato, intestazioni).
 - `server/src/live.ts` — scadenza/revoca token, limiti sondaggio/voti, limite sessioni.

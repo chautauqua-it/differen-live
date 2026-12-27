@@ -14,6 +14,14 @@ export const MAX_POLL_OPTIONS = 10;
 export const MAX_QUESTION_LENGTH = 300;
 export const MAX_OPTION_LENGTH = 120;
 export const MAX_VOTERS_PER_POLL = 20000;
+// Domande del pubblico e slide preparate dal vivo.
+export const MAX_DOMANDA_LENGTH = 200;
+export const MAX_DOMANDE_PER_PERSONA = 5;
+export const MAX_DOMANDE_IN_ATTESA = 200;
+export const MAX_DOMANDE_PUBBLICHE = 50;
+export const MAX_PREPARAZIONI_INSIEME = 4; // in tutto il processo
+export const MAX_SLIDE_DAL_VIVO = 50;
+export const DEFAULT_PREPARAZIONE_TIMEOUT_MS = 45_000;
 export const MAX_JSON_BODY_BYTES = 16 * 1024; // 16 KB: basta e avanza per comandi/voti
 
 export class ConfigError extends Error {}
@@ -65,6 +73,9 @@ export interface RateLimitResult {
   retryAfterMs?: number;
 }
 
+/** Oltre questo numero di chiavi, ogni controllo elimina prima quelle scadute. */
+const RATE_LIMITER_SWEEP_SIZE = 10_000;
+
 /** Limitatore a finestra fissa, per chiave (tipicamente l'IP). Zero dipendenze, in memoria. */
 export class RateLimiter {
   private readonly hits = new Map<string, { count: number; windowStart: number }>();
@@ -77,6 +88,7 @@ export class RateLimiter {
   }
 
   check(key: string, now: number = Date.now()): RateLimitResult {
+    if (this.hits.size >= RATE_LIMITER_SWEEP_SIZE) this.sweep(now);
     const entry = this.hits.get(key);
     if (!entry || now - entry.windowStart >= this.windowMs) {
       this.hits.set(key, { count: 1, windowStart: now });
@@ -178,11 +190,16 @@ export function genericErrorBody(): { ok: false; message: string } {
   return { ok: false, message: 'errore interno' };
 }
 
-/** IP del chiamante da usare come chiave del limitatore di frequenza (dietro nginx: X-Forwarded-For). */
+/**
+ * IP del chiamante da usare come chiave del limitatore di frequenza. Dietro
+ * nginx si legge l'ULTIMO valore di X-Forwarded-For: è quello aggiunto da
+ * nginx (`$proxy_add_x_forwarded_for` accoda l'IP vero). I valori prima li
+ * scrive il client, che cambiandoli a ogni richiesta aggirerebbe il limite.
+ */
 export function clientIpFrom(req: IncomingMessage): string {
   const forwarded = req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim();
+    return forwarded.split(',').at(-1)!.trim();
   }
   return req.socket.remoteAddress ?? 'sconosciuto';
 }

@@ -18,6 +18,8 @@ export interface JsonCallOptions<T> {
   /** Numero di nuovi tentativi DOPO il primo. Default 1 (quindi 2 chiamate
    * totali al massimo), come richiesto. */
   maxRetries?: number;
+  /** Annulla la chiamata in corso e impedisce il nuovo tentativo. */
+  signal?: AbortSignal;
 }
 
 /** Trova la graffa/parentesi quadra di chiusura che corrisponde DAVVERO
@@ -101,7 +103,7 @@ export async function generateValidatedJson<T>(opts: JsonCallOptions<T>): Promis
     let raw: string;
     try {
       // eslint-disable-next-line no-await-in-loop
-      raw = await opts.provider.generate({ system: opts.system, prompt });
+      raw = await opts.provider.generate({ system: opts.system, prompt, signal: opts.signal });
     } catch (err) {
       const cause = err instanceof Error ? err.message : String(err);
       // Il comando esterno stesso ha fallito (non un problema di JSON):

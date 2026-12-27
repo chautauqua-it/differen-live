@@ -13,11 +13,11 @@ Made to be a companion to [Hype](https://github.com/omacom/hype), the presentati
 - **Live session**: room screen, presenter view on a phone with notes, and an audience page, all in sync.
 - **Polls**: open them live, vote through a QR code, watch the results on screen.
 - **Personal links**: signed, expiring and revocable.
+- **From a question to a slide**: the audience asks and votes, the presenter approves, and one slide is drafted only from the deck and its sources. Only the presenter sees the preview, then shows, redoes or discards it. If the answer is not there, it says so.
 - **Marked PDF**: every download carries a visible and an invisible code for its recipient.
 
 ## What is next
 
-- From a question to a slide, during the talk.
 - The deck that keeps answering after the meeting, only from approved content.
 - A rehearsal room with an audience of agents.
 - One story in many versions: by duration, audience and language.
@@ -47,7 +47,7 @@ The demo prints three local addresses: room screen, presenter view and voting pa
 | `deploy/` | Example systemd unit and nginx configuration | AGPL-3.0-or-later |
 | `examples/` | A neutral example deck | MIT |
 
-Model access is up to you: set `COPIONE_LLM_CMD` to a command that reads a JSON prompt and prints text. `copione/scripts/llm-claude.sh` is an example.
+Model access is up to you: set `COPIONE_LLM_CMD` to a command that reads a JSON prompt and prints text. `copione/scripts/llm-claude.sh` is an example for local trials only: do not use it at a public event, see section 6 of the threat model. Try the question flow with `node scripts/demo.ts 4173 biblioteca-quartiere`.
 
 Read [THREAT-MODEL.md](THREAT-MODEL.md) before exposing the server to the internet.
 

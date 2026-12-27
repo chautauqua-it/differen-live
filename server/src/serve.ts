@@ -14,6 +14,7 @@ import { FilePresentationSource } from './presentationContent.ts';
 import { LiveRegistry } from './live.ts';
 import { createHttpServer, type HttpServerDeps } from './httpServer.ts';
 import { requireHmacSecret, requireAdminKey, ConfigError } from './security.ts';
+import { createProviderFromEnv } from '../../copione/src/provider.ts';
 import type { Server } from 'node:http';
 
 /** Hard-coded: mai configurabile da env. L'esposizione pubblica passa da nginx, non da questo processo. */
@@ -48,7 +49,9 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   const log = new AccessLog(`${config.dataDir}/aperture.jsonl`);
   const presentations = new FilePresentationSource(config.presentationsDir);
   const liveRegistry = new LiveRegistry();
-  return { secret, adminKey, store, log, presentations, liveRegistry };
+  // Senza un comando dichiarato la preparazione delle slide resta spenta (il provider finto serve solo ai test).
+  const domandaProvider = env.COPIONE_LLM_CMD?.trim() ? createProviderFromEnv(env) : undefined;
+  return { secret, adminKey, store, log, presentations, liveRegistry, domandaProvider };
 }
 
 export interface StartedServer {

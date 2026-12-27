@@ -220,7 +220,9 @@ test('Live HTTP: GET /live/<id>/url-voto restituisce un URL usabile per il QR', 
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.ok, true);
-    assert.ok(typeof body.url === 'string' && body.url.includes('/live/pres-live-http/voto'));
+    assert.ok(typeof body.url === 'string' && body.url.endsWith('/live/pres-live-http/vota'));
+    const pagina = await fetch(body.url);
+    assert.equal(pagina.status, 200, 'l\'URL messo nel QR deve aprire davvero la pagina di voto');
   });
 });
 

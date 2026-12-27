@@ -6,3 +6,4 @@ export * from './piano.ts';
 export * from './context.ts';
 export * from './orchestrator.ts';
 export * from './roles/verificatore.ts';
+export * from './domandaSlide.ts';

@@ -18,10 +18,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { openLink, downloadMarkedPdf, lookupCopyCode, type DownloadPdfDeps } from './service.ts';
 import type { AccessLog } from './accessLog.ts';
+import type { LlmProvider } from '../../copione/src/provider.ts';
 import { loadParsedPresentation } from './presentationContent.ts';
 import {
   LiveRegistry,
   TooManySessionsError,
+  MESSAGGI_DOMANDA,
   applyLiveCommand,
   generateRegiaToken,
   generateVoterId,
@@ -54,6 +56,14 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   comandoRateLimit?: RateLimitConfig;
   /** Default: 10 richieste ogni 10s per IP. */
   votoRateLimit?: RateLimitConfig;
+  /** Modello per «dalla domanda alla slide»; se manca, il pubblico può comunque fare e votare domande. */
+  domandaProvider?: LlmProvider;
+  /** Default 45000ms: tempo massimo per preparare una slide. */
+  preparazioneTimeoutMs?: number;
+  /** Default: 60 richieste ogni 10s per IP (una sala intera può avere un solo IP). */
+  domandaIpRateLimit?: RateLimitConfig;
+  /** Default: 6 richieste (domande o voti) ogni 10s per persona. */
+  domandaPersonaRateLimit?: RateLimitConfig;
   /** Default 20000ms: intervallo di heartbeat SSE (anche per rilevare una revoca su /regia). Configurabile per i test. */
   sseHeartbeatMs?: number;
 }
@@ -123,6 +133,11 @@ export interface SseOptions {
   /** Se presente, rivalutato a ogni scrittura: false chiude lo stream (es. token di regia revocato/scaduto). */
   isStillAuthorized?: () => boolean;
   heartbeatMs?: number;
+  /**
+   * Scrive solo se lo stato è cambiato. Per il pubblico non è solo risparmio:
+   * un evento identico rivelerebbe che il relatore sta preparando qualcosa.
+   */
+  soloSeCambia?: boolean;
 }
 
 /**
@@ -167,19 +182,23 @@ function startSse(
       onChange,
     );
   };
-  const write = () => {
+  let ultimo = '';
+  const write = (battito = false) => {
     if (options.isStillAuthorized && !options.isStillAuthorized()) {
       safeWrite(': token di regia non più valido, chiusura\n\n');
       cleanup();
       res.end();
       return;
     }
-    safeWrite(`data: ${JSON.stringify(send())}\n\n`);
+    const dati = JSON.stringify(send());
+    if (options.soloSeCambia && !battito && dati === ultimo) return;
+    ultimo = dati;
+    safeWrite(`data: ${dati}\n\n`);
   };
   write();
   const onChange = () => write();
   session.on('change', onChange);
-  const heartbeat = setInterval(write, options.heartbeatMs ?? SSE_HEARTBEAT_MS);
+  const heartbeat = setInterval(() => write(true), options.heartbeatMs ?? SSE_HEARTBEAT_MS);
   req.on('close', cleanup);
   res.on('close', cleanup);
   res.on('error', cleanup);
@@ -190,11 +209,17 @@ export function createHttpServer(deps: HttpServerDeps): Server {
   const votoLimit = deps.votoRateLimit ?? { max: 10, windowMs: 10_000 };
   const comandoLimiter = new RateLimiter(comandoLimit.max, comandoLimit.windowMs);
   const votoLimiter = new RateLimiter(votoLimit.max, votoLimit.windowMs);
+  const domandaIp = deps.domandaIpRateLimit ?? { max: 60, windowMs: 10_000 };
+  const domandaPersona = deps.domandaPersonaRateLimit ?? { max: 6, windowMs: 10_000 };
+  const domandaLimiters = {
+    ip: new RateLimiter(domandaIp.max, domandaIp.windowMs),
+    persona: new RateLimiter(domandaPersona.max, domandaPersona.windowMs),
+  };
   const sseHeartbeatMs = deps.sseHeartbeatMs ?? SSE_HEARTBEAT_MS;
 
   return createServer((req, res) => {
     try {
-      handleRequest(req, res, deps, comandoLimiter, votoLimiter, sseHeartbeatMs);
+      handleRequest(req, res, deps, comandoLimiter, votoLimiter, domandaLimiters, sseHeartbeatMs);
     } catch (err) {
       sendInternalError(res, err);
     }
@@ -207,6 +232,7 @@ function handleRequest(
   deps: HttpServerDeps,
   comandoLimiter: RateLimiter,
   votoLimiter: RateLimiter,
+  domandaLimiters: { ip: RateLimiter; persona: RateLimiter },
   sseHeartbeatMs: number,
 ): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
@@ -307,7 +333,7 @@ function handleRequest(
         return;
       }
       const host = req.headers.host ?? 'localhost';
-      const voteUrl = `http://${host}/live/${encodeURIComponent(presentationId)}/voto`;
+      const voteUrl = `http://${host}/live/${encodeURIComponent(presentationId)}/vota`;
       try {
         const svg = encodeQrSvg(voteUrl);
         res.writeHead(200, withSecurity(NON_HTML_CSP, { 'content-type': 'image/svg+xml' }));
@@ -324,7 +350,7 @@ function handleRequest(
   }
 
   // --- Canale Live -------------------------------------------------------
-  const liveMatch = url.pathname.match(/^\/live\/([^/]+)\/(sessione|comando|voto|eventi|regia|url-voto|revoca-regia)$/);
+  const liveMatch = url.pathname.match(/^\/live\/([^/]+)\/(sessione|comando|voto|domanda|domanda-voto|slide-dal-vivo\.md|eventi|regia|url-voto|revoca-regia)$/);
   if (liveMatch) {
     const presentationId = decodeURIComponent(liveMatch[1]);
     const action = liveMatch[2];
@@ -343,7 +369,14 @@ function handleRequest(
       }
       const regiaToken = generateRegiaToken();
       try {
-        const session = deps.liveRegistry.create({ presentationId, slides: parsed.slides, regiaToken });
+        const session = deps.liveRegistry.create({
+          presentationId,
+          slides: parsed.slides,
+          title: parsed.title,
+          regiaToken,
+          domandaProvider: deps.domandaProvider,
+          preparazioneTimeoutMs: deps.preparazioneTimeoutMs,
+        });
         sendJson(res, 200, {
           ok: true,
           presentationId,
@@ -465,13 +498,88 @@ function handleRequest(
       return;
     }
 
+    if (method === 'POST' && (action === 'domanda' || action === 'domanda-voto')) {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      if (!domandaLimiters.ip.check(clientIpFrom(req)).allowed) {
+        sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
+        return;
+      }
+      // Solo cookie: qui l'id non si accetta dal corpo o dall'indirizzo.
+      let personaId = parseCookies(req.headers.cookie)[VOTER_COOKIE];
+      if (!personaId || personaId.length > 64) {
+        personaId = generateVoterId();
+        res.setHeader(
+          'set-cookie',
+          `${VOTER_COOKIE}=${personaId}; Path=/live/${encodeURIComponent(presentationId)}; HttpOnly; SameSite=Lax`,
+        );
+      }
+      if (!domandaLimiters.persona.check(`${presentationId}|${personaId}`).allowed) {
+        sendJson(res, 429, { ok: false, message: 'stai andando troppo veloce, riprova tra poco' });
+        return;
+      }
+      readJsonBodyLimited(req)
+        .then((bodyResult) => {
+          if (!bodyResult.ok) {
+            sendJson(res, bodyResult.reason === 'too-large' ? 413 : 400, {
+              ok: false,
+              message: bodyResult.reason === 'too-large' ? 'corpo della richiesta troppo grande' : 'JSON non valido',
+            });
+            return;
+          }
+          const body = bodyResult.body;
+          if (action === 'domanda') {
+            const esito = session.domande.aggiungi(typeof body.testo === 'string' ? body.testo : '', personaId);
+            if (esito.ok) sendJson(res, 200, { ok: true, inAttesa: esito.inAttesa });
+            else sendJson(res, esito.motivo === 'vuota' || esito.motivo === 'troppo-lunga' ? 400 : 409, {
+              ok: false,
+              message: MESSAGGI_DOMANDA[esito.motivo],
+            });
+            return;
+          }
+          const esito = session.domande.vota(typeof body.id === 'string' ? body.id : '', personaId);
+          if (esito === 'ok') sendJson(res, 200, { ok: true });
+          else if (esito === 'sconosciuta') sendJson(res, 404, { ok: false, message: 'domanda non trovata' });
+          else if (esito === 'gia-votata') sendJson(res, 409, { ok: false, message: 'hai già votato questa domanda', giaVotata: true });
+          else sendJson(res, 409, { ok: false, message: MESSAGGI_DOMANDA[esito === 'chiuse' ? 'chiuse' : 'troppe'] });
+        })
+        .catch((err) => sendInternalError(res, err));
+      return;
+    }
+
+    // Contiene le note del relatore: stesso token della regia.
+    if (method === 'GET' && action === 'slide-dal-vivo.md') {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      if (!session.isRegiaToken(regiaTokenFrom(req, url))) {
+        sendJson(res, 403, { ok: false, message: 'token di regia mancante, scaduto, revocato o non valido' });
+        return;
+      }
+      const markdown = session.esportaSlideDalVivo();
+      if (markdown === undefined) {
+        sendJson(res, 404, { ok: false, message: 'nessuna slide nata dal vivo da esportare' });
+        return;
+      }
+      res.writeHead(200, withSecurity(NON_HTML_CSP, {
+        'content-type': 'text/markdown; charset=utf-8',
+        'content-disposition': 'attachment; filename="slide-dal-vivo.hype.md"',
+        'cache-control': 'no-store',
+      }));
+      res.end(markdown);
+      return;
+    }
+
     if (method === 'GET' && action === 'url-voto') {
       if (!session) {
         sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
         return;
       }
       const host = req.headers.host ?? 'localhost';
-      sendJson(res, 200, { ok: true, url: `http://${host}/live/${encodeURIComponent(presentationId)}/voto` });
+      sendJson(res, 200, { ok: true, url: `http://${host}/live/${encodeURIComponent(presentationId)}/vota` });
       return;
     }
 
@@ -488,7 +596,10 @@ function handleRequest(
           `${VOTER_COOKIE}=${voterId}; Path=/live/${encodeURIComponent(presentationId)}; HttpOnly; SameSite=Lax`,
         );
       }
-      startSse(req, res, session, () => session.viewerSnapshot(), { heartbeatMs: sseHeartbeatMs });
+      startSse(req, res, session, () => session.viewerSnapshot(), {
+        heartbeatMs: sseHeartbeatMs,
+        soloSeCambia: true,
+      });
       return;
     }
 
