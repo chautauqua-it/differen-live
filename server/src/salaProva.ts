@@ -28,6 +28,7 @@ import {
   DEFAULT_PROVA_TOKEN_TTL_MS,
   MAX_PROVA_ROUND_INSIEME,
   MAX_PROVA_SESSIONS,
+  safeEqual,
 } from './security.ts';
 
 /** Ciò che il pubblico finto può leggere: SOLO titolo e testo, mai le note (possono contenere promemoria riservati). */
@@ -144,7 +145,7 @@ export class SalaProvaSession extends EventEmitter {
   isToken(token: string | undefined, now: Date = new Date()): boolean {
     if (this.tokenRevocato) return false;
     if (now.getTime() > this.tokenScadeMs) return false;
-    return typeof token === 'string' && token.length > 0 && token === this.token;
+    return typeof token === 'string' && token.length > 0 && safeEqual(token, this.token);
   }
 
   /** Revoca immediata e irreversibile per questa sessione (incidente, link condiviso per errore). */

@@ -51,9 +51,16 @@ import {
   type SalaProvaCommand,
 } from './salaProva.ts';
 import {
+  ConnectionLimiter,
+  FINESTRA_NUOVE_PERSONE_MS,
   HTML_CSP,
+  MAX_PERSONE_PER_IP,
+  MAX_SPETTATORI,
   NON_HTML_CSP,
   RateLimiter,
+  VOTI_SENZA_COLLEGAMENTO,
+  cookieElettore,
+  elettoreDaCookie,
   genericErrorBody,
   readJsonBodyLimited,
   safeEqual,
@@ -77,15 +84,23 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   adminKey: string;
   /** Default: 30 richieste ogni 10s per IP. */
   comandoRateLimit?: RateLimitConfig;
-  /** Default: 10 richieste ogni 10s per IP. */
+  /** Default: 400 richieste ogni 10s per IP (una sala intera può avere un solo IP). */
   votoRateLimit?: RateLimitConfig;
+  /** Default: 10 voti ogni 10s per persona. */
+  votoPersonaRateLimit?: RateLimitConfig;
+  /** Default: 400 persone nuove (senza un cookie nostro) ogni 10 minuti per IP: il freno per chi cancella i cookie. */
+  nuovePersoneRateLimit?: RateLimitConfig;
+  /** Default: 1500 spettatori collegati insieme, 400 per IP. */
+  spettatori?: { max: number; perIp: number };
+  /** Default: 60 aperture o PDF di link personali ogni 10s per IP. */
+  letturaRateLimit?: RateLimitConfig;
   /** Modello per «dalla domanda alla slide»; se manca, il pubblico può comunque fare e votare domande. */
   domandaProvider?: LlmProvider;
   /** Impostazioni › Modelli. Se c'è, decide lui il modello delle slide dal vivo, al posto di `domandaProvider`. */
   modelli?: GestoreModelli;
   /** Default 45000ms: tempo massimo per preparare una slide. */
   preparazioneTimeoutMs?: number;
-  /** Default: 60 richieste ogni 10s per IP (una sala intera può avere un solo IP). */
+  /** Default: 400 richieste ogni 10s per IP (una sala intera può avere un solo IP). */
   domandaIpRateLimit?: RateLimitConfig;
   /** Default: 6 richieste (domande o voti) ogni 10s per persona. */
   domandaPersonaRateLimit?: RateLimitConfig;
@@ -178,6 +193,8 @@ export interface SseOptions {
   soloSeCambia?: boolean;
   /** Ultimo passaggio prima dell'invio, dopo il confronto di `soloSeCambia` (che vale sullo stato intero). */
   prepara?: (dati: unknown) => unknown;
+  /** Chiamata una volta sola, quando lo stream finisce. */
+  allaFine?: () => void;
 }
 
 /**
@@ -190,6 +207,10 @@ export interface SseOptions {
  * è passato (vista regia) e torna false, lo stream si chiude da solo entro
  * il prossimo heartbeat: una revoca non lascia una connessione già aperta
  * a ricevere comunque le slide/note.
+ *
+ * Chi non legge non fa crescere la memoria: finché il messaggio precedente non
+ * è partito non se ne accoda un altro (poi arriva solo lo stato più recente),
+ * e dopo due battiti a vuoto la connessione si chiude.
  */
 function startSse(
   req: IncomingMessage,
@@ -205,6 +226,9 @@ function startSse(
     connection: 'keep-alive',
   }));
   let closed = false;
+  let heartbeat: NodeJS.Timeout | undefined;
+  let inSospeso = false;
+  let battitiFermi = 0;
   const safeWrite = (chunk: string) => {
     if (closed || res.writableEnded || res.destroyed) return;
     try {
@@ -221,28 +245,46 @@ function startSse(
       'change',
       onChange,
     );
+    options.allaFine?.();
   };
   let ultimo = '';
   const write = (battito = false) => {
+    if (closed) return;
     if (options.isStillAuthorized && !options.isStillAuthorized()) {
       safeWrite(': token di regia non più valido, chiusura\n\n');
       cleanup();
-      res.end();
+      if (res.writableNeedDrain) res.destroy();
+      else res.end();
       return;
     }
+    if (res.writableNeedDrain) {
+      inSospeso = true;
+      if (battito) battitiFermi += 1;
+      if (battitiFermi >= 2) {
+        cleanup();
+        res.destroy();
+      }
+      return;
+    }
+    battitiFermi = 0;
     const stato = send();
     const dati = JSON.stringify(stato);
     if (options.soloSeCambia && !battito && dati === ultimo) return;
     ultimo = dati;
     safeWrite(`data: ${options.prepara ? JSON.stringify(options.prepara(stato)) : dati}\n\n`);
   };
-  write();
   const onChange = () => write();
   session.on('change', onChange);
-  const heartbeat = setInterval(() => write(true), options.heartbeatMs ?? SSE_HEARTBEAT_MS);
+  heartbeat = setInterval(() => write(true), options.heartbeatMs ?? SSE_HEARTBEAT_MS);
+  res.on('drain', () => {
+    if (!inSospeso) return;
+    inSospeso = false;
+    write();
+  });
   req.on('close', cleanup);
   res.on('close', cleanup);
   res.on('error', cleanup);
+  write();
 }
 
 const TIPI_FILE: Record<string, string> = {
@@ -299,16 +341,24 @@ function decodifica(s: string): string {
   }
 }
 
+interface Limiti {
+  comando: RateLimiter;
+  voto: { ip: RateLimiter; persona: RateLimiter };
+  domanda: { ip: RateLimiter; persona: RateLimiter };
+  nuovePersone: RateLimiter;
+  lettura: RateLimiter;
+  spettatori: ConnectionLimiter;
+}
+
 export function createHttpServer(deps: HttpServerDeps): Server {
-  const comandoLimit = deps.comandoRateLimit ?? { max: 30, windowMs: 10_000 };
-  const votoLimit = deps.votoRateLimit ?? { max: 10, windowMs: 10_000 };
-  const comandoLimiter = new RateLimiter(comandoLimit.max, comandoLimit.windowMs);
-  const votoLimiter = new RateLimiter(votoLimit.max, votoLimit.windowMs);
-  const domandaIp = deps.domandaIpRateLimit ?? { max: 60, windowMs: 10_000 };
-  const domandaPersona = deps.domandaPersonaRateLimit ?? { max: 6, windowMs: 10_000 };
-  const domandaLimiters = {
-    ip: new RateLimiter(domandaIp.max, domandaIp.windowMs),
-    persona: new RateLimiter(domandaPersona.max, domandaPersona.windowMs),
+  const limite = (scelto: RateLimitConfig | undefined, max: number, windowMs = 10_000) => new RateLimiter(scelto?.max ?? max, scelto?.windowMs ?? windowMs);
+  const limiti: Limiti = {
+    comando: limite(deps.comandoRateLimit, 30),
+    voto: { ip: limite(deps.votoRateLimit, MAX_PERSONE_PER_IP), persona: limite(deps.votoPersonaRateLimit, 10) },
+    domanda: { ip: limite(deps.domandaIpRateLimit, MAX_PERSONE_PER_IP), persona: limite(deps.domandaPersonaRateLimit, 6) },
+    nuovePersone: limite(deps.nuovePersoneRateLimit, MAX_PERSONE_PER_IP, FINESTRA_NUOVE_PERSONE_MS),
+    lettura: limite(deps.letturaRateLimit, 60),
+    spettatori: new ConnectionLimiter(deps.spettatori?.max ?? MAX_SPETTATORI, deps.spettatori?.perIp ?? MAX_PERSONE_PER_IP),
   };
   const sseHeartbeatMs = deps.sseHeartbeatMs ?? SSE_HEARTBEAT_MS;
   const impostazioni = deps.modelli && creaImpostazioni(deps.modelli, deps.adminKey);
@@ -329,27 +379,55 @@ export function createHttpServer(deps: HttpServerDeps): Server {
 
   return createServer((req, res) => {
     try {
-      handleRequest(req, res, deps, comandoLimiter, votoLimiter, domandaLimiters, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico);
+      handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico);
     } catch (err) {
       sendInternalError(res, err);
     }
   });
 }
 
+/** Un sondaggio aperto da chi arriva via HTTPS deve restare su HTTPS: il protocollo lo dichiara nginx. */
+function indirizzoVoto(req: IncomingMessage, presentationId: string): string {
+  const protocollo = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  return `${protocollo}://${req.headers.host ?? 'localhost'}/live/${encodeURIComponent(presentationId)}/vota`;
+}
+
+/**
+ * Chi è, in modo anonimo: l'id del cookie firmato oppure, entro il limite di
+ * persone nuove per IP, uno appena creato. Undefined = limite raggiunto.
+ */
+function persona(req: IncomingMessage, res: ServerResponse, presentationId: string, segreto: string, nuove: RateLimiter): string | undefined {
+  const nota = elettoreDaCookie(segreto, parseCookies(req.headers.cookie)[VOTER_COOKIE]);
+  if (nota) return nota;
+  if (!nuove.check(clientIpFrom(req)).allowed) return undefined;
+  const id = generateVoterId();
+  res.setHeader(
+    'set-cookie',
+    `${VOTER_COOKIE}=${cookieElettore(segreto, id)}; Path=/live/${encodeURIComponent(presentationId)}; HttpOnly; SameSite=Lax` +
+      (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''),
+  );
+  return id;
+}
+
 function handleRequest(
   req: IncomingMessage,
   res: ServerResponse,
   deps: HttpServerDeps,
-  comandoLimiter: RateLimiter,
-  votoLimiter: RateLimiter,
-  domandaLimiters: { ip: RateLimiter; persona: RateLimiter },
+  limiti: Limiti,
   sseHeartbeatMs: number,
   impostazioni?: Impostazioni,
   versioniApi?: VersioniApi,
   continuaApi?: ContinuaApi,
   continuaPubblico?: ContinuaPubblico,
 ): void {
-  const url = new URL(req.url ?? '/', 'http://localhost');
+  let url: URL;
+  try {
+    url = new URL(req.url ?? '/', 'http://localhost');
+    decodeURIComponent(url.pathname); // codifica rotta: vale per ogni rotta qui sotto
+  } catch {
+    sendJson(res, 404, { ok: false, message: 'non trovato' });
+    return;
+  }
   const method = req.method ?? 'GET';
 
   if (impostazioni && /^\/impostazioni(\/|$)/.test(url.pathname)) {
@@ -396,6 +474,11 @@ function handleRequest(
   // --- Vista e PDF marchiato -------------------------------------------
   if (method === 'GET') {
     const pdfMatch = url.pathname.match(/^\/p\/(.+)\/pdf$/);
+    // Aprire un link scrive nel registro e prepara pagina o PDF: ha un limite. I file della pagina no.
+    if (/^\/p\/[^/]+(\/pdf)?$/.test(url.pathname) && !limiti.lettura.check(clientIpFrom(req)).allowed) {
+      sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
+      return;
+    }
     if (pdfMatch) {
       const token = decodeURIComponent(pdfMatch[1]);
       const result = downloadMarkedPdf(token, deps);
@@ -586,8 +669,7 @@ function handleRequest(
         sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
         return;
       }
-      const host = req.headers.host ?? 'localhost';
-      const voteUrl = `http://${host}/live/${encodeURIComponent(presentationId)}/vota`;
+      const voteUrl = indirizzoVoto(req, presentationId);
       try {
         const svg = encodeQrSvg(voteUrl);
         res.writeHead(200, withSecurity(NON_HTML_CSP, { 'content-type': 'image/svg+xml' }));
@@ -694,7 +776,7 @@ function handleRequest(
         return;
       }
       const ip = clientIpFrom(req);
-      const limit = comandoLimiter.check(ip);
+      const limit = limiti.comando.check(ip);
       if (!limit.allowed) {
         sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
         return;
@@ -721,8 +803,7 @@ function handleRequest(
         return;
       }
       const ip = clientIpFrom(req);
-      const limit = votoLimiter.check(ip);
-      if (!limit.allowed) {
+      if (!limiti.voto.ip.check(ip).allowed) {
         sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
         return;
       }
@@ -736,32 +817,28 @@ function handleRequest(
             return;
           }
           const body = bodyResult.body;
-          const cookies = parseCookies(req.headers.cookie);
-          const fromCookie = cookies[VOTER_COOKIE];
-          const fromParam =
-            typeof body.elettore === 'string' && body.elettore.length > 0
-              ? body.elettore
-              : (url.searchParams.get('elettore') ?? undefined);
-          let voterId = fromCookie ?? fromParam;
-          let shouldSetCookie = false;
-          if (!voterId) {
-            voterId = generateVoterId();
-            shouldSetCookie = true;
-          }
-          if (shouldSetCookie) {
-            res.setHeader(
-              'set-cookie',
-              `${VOTER_COOKIE}=${voterId}; Path=/live/${encodeURIComponent(presentationId)}; HttpOnly; SameSite=Lax`,
-            );
+          // Un id dichiarato dal client vale come persona nuova: non si può verificare, quindi consuma lo stesso limite.
+          const dichiarato = typeof body.elettore === 'string' ? body.elettore : url.searchParams.get('elettore');
+          const noto = elettoreDaCookie(deps.secret, parseCookies(req.headers.cookie)[VOTER_COOKIE]);
+          let voterId: string | undefined;
+          if (!noto && dichiarato && /^[\w-]{1,64}$/.test(dichiarato)) voterId = limiti.nuovePersone.check(ip).allowed ? dichiarato : undefined;
+          else voterId = persona(req, res, presentationId, deps.secret, limiti.nuovePersone);
+          if (!voterId || !limiti.voto.persona.check(`${presentationId}|${voterId}`).allowed) {
+            sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
+            return;
           }
           const optionIndex = typeof body.opzione === 'number' ? body.opzione : Number(body.opzione);
-          const result = session.vote(voterId, optionIndex);
+          // Ogni telefono in sala tiene aperti gli eventi: chi cancella i cookie per rivotare ne ha uno solo.
+          // Il doppio, perché con gli schermi che si spengono non sono mai collegati tutti insieme.
+          const result = session.vote(voterId, optionIndex, ip, VOTI_SENZA_COLLEGAMENTO + 2 * limiti.spettatori.peak(ip));
           if (result === 'ok') {
             sendJson(res, 200, { ok: true });
           } else if (result === 'already-voted') {
             sendJson(res, 409, { ok: false, message: 'hai già votato in questo sondaggio' });
           } else if (result === 'no-open-poll') {
             sendJson(res, 409, { ok: false, message: 'nessun sondaggio aperto al momento' });
+          } else if (result === 'ip-full') {
+            sendJson(res, 429, { ok: false, message: 'da questa rete sono arrivati troppi voti per questo sondaggio' });
           } else if (result === 'poll-full') {
             sendJson(res, 409, { ok: false, message: 'il sondaggio ha raggiunto il numero massimo di voti' });
           } else {
@@ -777,20 +854,13 @@ function handleRequest(
         sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
         return;
       }
-      if (!domandaLimiters.ip.check(clientIpFrom(req)).allowed) {
+      if (!limiti.domanda.ip.check(clientIpFrom(req)).allowed) {
         sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
         return;
       }
       // Solo cookie: qui l'id non si accetta dal corpo o dall'indirizzo.
-      let personaId = parseCookies(req.headers.cookie)[VOTER_COOKIE];
-      if (!personaId || personaId.length > 64) {
-        personaId = generateVoterId();
-        res.setHeader(
-          'set-cookie',
-          `${VOTER_COOKIE}=${personaId}; Path=/live/${encodeURIComponent(presentationId)}; HttpOnly; SameSite=Lax`,
-        );
-      }
-      if (!domandaLimiters.persona.check(`${presentationId}|${personaId}`).allowed) {
+      const personaId = persona(req, res, presentationId, deps.secret, limiti.nuovePersone);
+      if (!personaId || !limiti.domanda.persona.check(`${presentationId}|${personaId}`).allowed) {
         sendJson(res, 429, { ok: false, message: 'stai andando troppo veloce, riprova tra poco' });
         return;
       }
@@ -852,8 +922,7 @@ function handleRequest(
         sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
         return;
       }
-      const host = req.headers.host ?? 'localhost';
-      sendJson(res, 200, { ok: true, url: `http://${host}/live/${encodeURIComponent(presentationId)}/vota` });
+      sendJson(res, 200, { ok: true, url: indirizzoVoto(req, presentationId) });
       return;
     }
 
@@ -862,18 +931,18 @@ function handleRequest(
         sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
         return;
       }
-      const cookies = parseCookies(req.headers.cookie);
-      if (!cookies[VOTER_COOKIE]) {
-        const voterId = url.searchParams.get('elettore') ?? generateVoterId();
-        res.setHeader(
-          'set-cookie',
-          `${VOTER_COOKIE}=${voterId}; Path=/live/${encodeURIComponent(presentationId)}; HttpOnly; SameSite=Lax`,
-        );
+      const libera = limiti.spettatori.acquire(clientIpFrom(req));
+      if (!libera) {
+        sendJson(res, 503, { ok: false, message: 'troppi collegamenti, riprovare tra poco' });
+        return;
       }
+      // Qui basta provarci: oltre il limite di persone nuove si guarda lo stesso, senza poter votare.
+      persona(req, res, presentationId, deps.secret, limiti.nuovePersone);
       startSse(req, res, session, () => session.viewerSnapshot(), {
         heartbeatMs: sseHeartbeatMs,
         soloSeCambia: true,
         prepara: creaAlleggeritore() as (dati: unknown) => unknown,
+        allaFine: libera,
       });
       return;
     }
@@ -988,7 +1057,7 @@ function handleRequest(
         return;
       }
       const ip = clientIpFrom(req);
-      const limit = comandoLimiter.check(ip);
+      const limit = limiti.comando.check(ip);
       if (!limit.allowed) {
         sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
         return;

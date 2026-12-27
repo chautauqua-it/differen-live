@@ -20,11 +20,13 @@ import {
   DEFAULT_REGIA_TOKEN_TTL_MS,
   MAX_DOMANDA_LENGTH,
   MAX_OPTION_LENGTH,
+  MAX_PERSONE_PER_IP,
   MAX_POLL_OPTIONS,
   MAX_QUESTION_LENGTH,
   MAX_SESSIONS,
   MAX_SLIDE_DAL_VIVO,
   MAX_VOTERS_PER_POLL,
+  safeEqual,
 } from './security.ts';
 
 export interface VistaPubblica {
@@ -132,7 +134,7 @@ export interface PresenterSnapshot extends Omit<ViewerSnapshot, 'domande'> {
   percorsoResiduo: PercorsoResiduo | null;
 }
 
-export type VoteResult = 'ok' | 'already-voted' | 'no-open-poll' | 'invalid-option' | 'poll-full';
+export type VoteResult = 'ok' | 'already-voted' | 'no-open-poll' | 'invalid-option' | 'poll-full' | 'ip-full';
 
 export type OpenPollResult =
   | { ok: true }
@@ -144,6 +146,8 @@ interface InternalPoll {
   open: boolean;
   votes: number[];
   voters: Set<string>;
+  /** Voti per indirizzo: chi cancella i cookie non può superare una sala piena. */
+  perIp: Map<string, number>;
 }
 
 export interface LiveSessionParams {
@@ -325,15 +329,13 @@ export class LiveSession extends EventEmitter {
   }
 
   /**
-   * Confronto a tempo costante non necessario qui: il token è generato per
-   * sessione, non un segreto a lungo termine come il secret HMAC. Controlla
-   * anche scadenza (TTL, default 8h) e revoca esplicita — esposizione
-   * pubblica: un token leaked non deve restare valido per sempre.
+   * Confronto a tempo costante, scadenza (TTL, default 8h) e revoca esplicita —
+   * esposizione pubblica: un token leaked non deve restare valido per sempre.
    */
   isRegiaToken(token: string | undefined, now: Date = new Date()): boolean {
     if (this.regiaTokenRevoked) return false;
     if (now.getTime() > this.regiaTokenExpiresAtMs) return false;
-    return typeof token === 'string' && token.length > 0 && token === this.regiaToken;
+    return typeof token === 'string' && token.length > 0 && safeEqual(token, this.regiaToken);
   }
 
   /** Revoca immediata del token di regia (es. incidente, token condiviso per errore). Irreversibile per questa sessione. */
@@ -611,7 +613,7 @@ export class LiveSession extends EventEmitter {
     if (options.length > MAX_POLL_OPTIONS) return { ok: false, reason: 'too-many-options' };
     if (question.length > MAX_QUESTION_LENGTH) return { ok: false, reason: 'question-too-long' };
     if (options.some((o) => o.length > MAX_OPTION_LENGTH)) return { ok: false, reason: 'option-too-long' };
-    this.poll = { question, options, open: true, votes: options.map(() => 0), voters: new Set() };
+    this.poll = { question, options, open: true, votes: options.map(() => 0), voters: new Set(), perIp: new Map() };
     this.emit('change');
     return { ok: true };
   }
@@ -621,13 +623,18 @@ export class LiveSession extends EventEmitter {
     this.emit('change');
   }
 
-  vote(voterId: string, optionIndex: number): VoteResult {
+  vote(voterId: string, optionIndex: number, ip?: string, massimoDaIp = MAX_PERSONE_PER_IP): VoteResult {
     if (!this.poll || !this.poll.open) return 'no-open-poll';
     if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= this.poll.options.length) {
       return 'invalid-option';
     }
     if (this.poll.voters.has(voterId)) return 'already-voted';
     if (this.poll.voters.size >= this.maxVotersPerPoll) return 'poll-full';
+    if (ip !== undefined) {
+      const daQui = this.poll.perIp.get(ip) ?? 0;
+      if (daQui >= massimoDaIp) return 'ip-full';
+      this.poll.perIp.set(ip, daQui + 1);
+    }
     this.poll.voters.add(voterId);
     this.poll.votes[optionIndex] += 1;
     this.emit('change');

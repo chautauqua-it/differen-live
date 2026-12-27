@@ -269,7 +269,7 @@ il modello possa ubbidirle: le difese principali stanno nel codice.
 ### Denial of Service / abuso di risorse
 - **Domande a raffica o preparazioni senza fine.**
   Mitigazione: 200 caratteri, 5 domande per persona, 200 in attesa e 50
-  pubbliche per sessione; 6 richieste ogni 10 s per persona e 60 per IP. Solo il
+  pubbliche per sessione; 6 richieste ogni 10 s per persona e 400 per IP. Solo il
   relatore avvia il modello: una preparazione per sessione, 4 nel processo, 45
   secondi al massimo. Annullamento, tempo scaduto e revoca della regia fermano
   anche i processi figli.
@@ -282,6 +282,19 @@ il modello possa ubbidirle: le difese principali stanno nel codice.
   sempre la chiamata in corso.
 - **Limite per IP aggirato scrivendo un `X-Forwarded-For` falso.**
   Corretto il 27/12/2026: si usa l'ultimo valore, quello aggiunto da nginx.
+- **Una sala intera dietro un solo indirizzo, o una persona che finge di esserlo.**
+  Mitigazione: i limiti per IP sono misurati su 400 persone, quelli stretti
+  sono per persona. L'identità è un cookie firmato dal servizio: chi lo
+  cancella o se ne inventa uno conta come persona nuova, al massimo 400 ogni
+  10 minuti per IP. Per ogni sondaggio, da un IP si accettano 10 voti più il
+  doppio dei telefoni collegati insieme. Di un IPv6 conta la rete /64.
+- **Molte connessioni agli eventi, o connessioni che non leggono.**
+  Mitigazione: 1500 spettatori in tutto e 400 per IP. A chi non legge non si
+  accodano altri stati, e dopo due battiti la connessione si chiude.
+- **Link inventati o aperture a raffica che riempiono disco e processore.**
+  Mitigazione: 60 aperture o PDF ogni 10 s per IP; dei link non validi si
+  scrivono 60 righe al minuto, gli altri si contano nella riga seguente
+  (`omessi`). Il registro si legge una riga alla volta.
 - **Sessioni Live create senza limite (memoria).**
   Mitigazione: `LiveRegistry` rifiuta nuove sessioni oltre `MAX_SESSIONS`
   (100); ricreare una sessione esistente resta permesso.
@@ -295,11 +308,9 @@ il modello possa ubbidirle: le difese principali stanno nel codice.
   `client_max_body_size 32k` lato nginx (difesa in profondità).
 - **Flood di comandi/voti da un singolo IP.**
   Mitigazione: `RateLimiter` in memoria per IP (default 30/10s comandi,
-  10/10s voti) + `limit_req` nginx come seconda linea.
-  Limite noto: per IP, non per sessione: un proxy/NAT condiviso (più
-  persone dietro lo stesso IP aziendale) può essere penalizzato insieme.
-  Accettabile per un evento con pubblico non enorme; da rivedere se questo
-  smette di essere vero.
+  400/10s voti, più 10/10s per persona) + `limit_req` nginx come seconda
+  linea: le sue soglie devono lasciar passare una sala intera. Le mappe in
+  memoria hanno un tetto di 50.000 chiavi.
 - **Una connessione SSE per client che non chiude mai, decine di migliaia
   di spettatori.**
   Limite noto, non mitigato qui: niente tetto sul numero di connessioni SSE
@@ -335,7 +346,11 @@ il modello possa ubbidirle: le difese principali stanno nel codice.
   Mitigazione: vedi "Controllo degli accessi" sopra (chiave admin).
 - **Cookie del votante.**
   `HttpOnly`, `SameSite=Lax`, scope limitato al path `/live/<id>`; contiene
-  solo un ID opaco generato dal server, non un nome né un'email.
+  solo un ID opaco generato dal server e la sua firma, non un nome né un'email.
+- **Una revoca persa o ignorata.**
+  Mitigazione: il file si riscrive in modo atomico e si rilegge quando cambia,
+  anche per mano di un altro processo. Se è illeggibile il servizio non parte
+  e i link rispondono con un errore: mai «nessuna revoca».
 
 ### Contenuto ostile in una presentazione
 Una presentazione può arrivare da altri. L'HTML nel Markdown si mostra come
@@ -411,8 +426,8 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
    sondaggio). Accettabile per un incidente raro; da migliorare se diventa
    un'operazione frequente.
 2. Nessun tetto sul numero di connessioni SSE simultanee per sessione.
-3. Rate limit per IP, non per sessione/utente: un NAT condiviso può essere
-   penalizzato insieme ad altri dietro lo stesso IP.
+3. Oltre 400 persone dietro lo stesso indirizzo, le successive restano fuori.
+   Chi è nella stessa rete della sala può consumarne i posti.
 4. Le sessioni Live restano solo in memoria: un riavvio del servizio le
    azzera (slide, sondaggio, token di regia) — già documentato come limite
    noto del canale Live prima di questo passo (vedi README).
@@ -431,7 +446,8 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
    riscritto a parole sfugge al filtro. In pubblico serve un modello senza
    contesto personale.
 8. L'identità del pubblico è un cookie: chi lo cancella può votare di nuovo o
-   riempire le domande in attesa, entro il limite per IP. I voti danno un
+   riempire le domande in attesa, entro i limiti per IP. Un programma che tiene
+   aperti molti collegamenti finti ottiene altrettanti voti. I voti danno un
    ordine, non un risultato certo.
 9. Il Verificatore può sbagliare su frasi senza numeri: l'ultima parola è del
    relatore. Codice, immagini e grafici non sono nel materiale, quindi una

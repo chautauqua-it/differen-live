@@ -326,8 +326,9 @@ test('HTTP: voto con cookie, doppio voto rifiutato, id nel corpo ignorato', asyn
 });
 
 test('HTTP: limiti di frequenza per persona e per IP, corpo e testo troppo grandi', async () => {
-  await conServer({ domandaPersonaRateLimit: { max: 2, windowMs: 60_000 } }, async (base) => {
-    const cookie = 'differen_live_voter=persona-1';
+  await conServer({ domandaPersonaRateLimit: { max: 3, windowMs: 60_000 } }, async (base) => {
+    // Il cookie è quello del servizio: uno scritto a mano varrebbe come persona nuova a ogni richiesta.
+    const cookie = (await posta(`${base}/domanda-voto`, { id: 'x' })).headers.get('set-cookie')!.split(';')[0];
     const stati: number[] = [];
     for (let i = 0; i < 3; i += 1) stati.push((await posta(`${base}/domanda`, { testo: `domanda ${i}` }, { cookie })).status);
     assert.deepEqual(stati, [200, 200, 429]);
