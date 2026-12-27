@@ -216,7 +216,8 @@ la risoluzione dei link simbolici il file deve stare nella sua cartella
 - **Uso della sessione di amministrazione da un altro sito (CSRF).**
   Mitigazione: cookie `HttpOnly`, `SameSite=Strict`, limitato a
   `/impostazioni`, più codice per sessione, controllo dell'origine e solo JSON.
-  Scade dopo 30 minuti fermi o 8 ore. Cinque tentativi di accesso al minuto per IP.
+  Scade dopo 30 minuti fermi o 8 ore. Cinque tentativi di accesso al minuto per IP;
+  120 richieste al minuto per IP per tutta l'API, tentativi con `X-Admin-Key` compresi.
 - **Eseguire comandi dal pannello.**
   Mitigazione: il comando esterno si imposta solo nell'ambiente.
 

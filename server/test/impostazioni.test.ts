@@ -128,6 +128,14 @@ test('accesso: cookie protetto, tentativi limitati, uscita che vale davvero', as
   assert.deepEqual(stati, [403, 403, 403, 403, 403, 429]);
 });
 
+test('X-Admin-Key: i tentativi sbagliati sono limitati e, oltre il limite, nemmeno la chiave giusta passa', async (t) => {
+  const { base, api } = await avvia(t);
+  const prova = (chiave: string) => chiedi(base, 'GET', `${api}stato`, { 'x-admin-key': chiave }).then((r) => r.stato);
+  for (let i = 0; i < 120; i += 1) assert.equal(await prova(`sbagliata-${i}`), 401);
+  assert.equal(await prova('sbagliata'), 429);
+  assert.equal(await prova(ADMIN), 429);
+});
+
 test('CSRF: servono codice, JSON e stessa origine; con X-Admin-Key funziona anche uno script', async (t) => {
   const { base, api, entra, modelli } = await avvia(t);
   const s = await entra();

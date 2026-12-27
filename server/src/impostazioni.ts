@@ -131,6 +131,8 @@ export function creaImpostazioni(modelli: GestoreModelli, adminKey: string): Imp
       return sendJson(res, 200, { ok: true });
     }
 
+    // Prima della chiave: anche i tentativi con X-Admin-Key hanno un limite.
+    if (!richieste.check(clientIpFrom(req)).allowed) return no(429, 'Troppe richieste: riprova tra poco.');
     const conChiave = chiaveValida(req.headers['x-admin-key']);
     const accesso = conChiave ? undefined : sessioneDi(req);
     if (!conChiave && !accesso) return no(401, 'Serve l’accesso di amministrazione.');
@@ -138,7 +140,6 @@ export function creaImpostazioni(modelli: GestoreModelli, adminKey: string): Imp
       const csrf = req.headers['x-csrf-token'];
       if (typeof csrf !== 'string' || !safeEqual(csrf, accesso.sessione.csrf)) return no(403, 'La pagina è scaduta: ricaricala e riprova.');
     }
-    if (!richieste.check(clientIpFrom(req)).allowed) return no(429, 'Troppe richieste: riprova tra poco.');
 
     const stato = (extra: Record<string, unknown> = {}) =>
       sendJson(res, 200, { ok: true, ...extra, ...(accesso ? { csrf: accesso.sessione.csrf } : {}), stato: modelli.stato() });
