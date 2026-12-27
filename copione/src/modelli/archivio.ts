@@ -11,7 +11,7 @@ import { ModelloError } from './rete.ts';
 import type { Consumo, TipoApi } from './fornitori.ts';
 
 export const MIN_SEGRETO_BYTE = 32;
-export const COMPITI = ['scrittura', 'verifica', 'dal-vivo', 'sala-prova', 'versioni'] as const;
+export const COMPITI = ['scrittura', 'verifica', 'dal-vivo', 'sala-prova', 'versioni', 'dopo-incontro'] as const;
 export type Compito = (typeof COMPITI)[number];
 
 interface ChiaveCifrata {
