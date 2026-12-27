@@ -17,6 +17,8 @@ export interface GenerateOptions {
 export interface LlmProvider {
   readonly name: string;
   generate(opts: GenerateOptions): Promise<string>;
+  /** Falso se ora non c'è un modello da chiamare. Assente = sempre disponibile. */
+  disponibile?(): boolean;
 }
 
 /**

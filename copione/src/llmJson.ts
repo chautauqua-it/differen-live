@@ -109,7 +109,7 @@ export async function generateValidatedJson<T>(opts: JsonCallOptions<T>): Promis
       // Il comando esterno stesso ha fallito (non un problema di JSON):
       // non ha senso ritentare con "l'errore era JSON non valido", quindi
       // si ferma subito, senza consumare il tentativo di retry.
-      throw new LlmNarrationError(`generazione JSON fallita (provider "${opts.provider.name}"): ${cause}`);
+      throw new LlmNarrationError(`generazione JSON fallita (provider "${opts.provider.name}"): ${cause}`, { cause: err });
     }
 
     let parsed: unknown;

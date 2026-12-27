@@ -49,7 +49,7 @@ export async function narrate(opts: NarrateOptions): Promise<string> {
     raw = await opts.provider.generate({ system: opts.system, prompt });
   } catch (err) {
     const cause = err instanceof Error ? err.message : String(err);
-    throw new LlmNarrationError(`generazione del messaggio fallita (provider "${opts.provider.name}"): ${cause}`);
+    throw new LlmNarrationError(`generazione del messaggio fallita (provider "${opts.provider.name}"): ${cause}`, { cause: err });
   }
 
   const trimmed = raw.trim();

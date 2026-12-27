@@ -21,6 +21,7 @@ import { caricaMarchio } from '../../client/src/brand/marchio.ts';
 import { controllaMarchio, correggiMarkdown } from './roles/verificatoreMarchio.ts';
 import { parseBrief } from './context.ts';
 import { addHumanMessage, runRound } from './orchestrator.ts';
+import { fornitoreCopione, gestoreDaAmbiente } from './modelli/gestore.ts';
 import { emptyPiano, type Piano } from './piano.ts';
 import { ensureTranscript } from './transcript.ts';
 
@@ -77,6 +78,7 @@ async function cmdRigira(dir: string): Promise<void> {
     .map((l) => JSON.parse(l));
   const primaRichiesta = transcript.find((m) => m.autore === 'umano')?.testo ?? presentation.title;
   const brief = parseBrief(primaRichiesta);
+  const gestore = gestoreDaAmbiente(process.env, 'locale');
 
   // Se runRound fallisce (es. l'LLM esterno non risponde o il JSON non è
   // valido dopo i tentativi previsti), l'eccezione propaga a main() PRIMA
@@ -89,8 +91,9 @@ async function cmdRigira(dir: string): Promise<void> {
     presentation,
     piano,
     brief,
-    undefined,
+    fornitoreCopione(gestore, 'scrittura', presentation.id, process.env),
     existsSync(join(dir, 'marchio', 'marchio.json')) ? caricaMarchio(join(dir, 'marchio')) : undefined,
+    fornitoreCopione(gestore, 'verifica', presentation.id, process.env),
   );
   savePresentation(dir, updated);
   savePiano(dir, pianoAggiornato);

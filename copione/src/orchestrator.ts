@@ -39,6 +39,8 @@ export async function runRound(
   brief: Brief,
   provider: LlmProvider = createProviderFromEnv(),
   marchio?: Marchio,
+  /** Modello per chi controlla (il Cliente difficile); il Verificatore è codice. */
+  providerVerifica: LlmProvider = provider,
 ): Promise<{ presentation: Presentation; piano: Piano; report: RoundReport }> {
   const fullTranscript = readTranscript(transcriptPath);
   const lastGiro = lastAgentGiro(fullTranscript);
@@ -108,7 +110,7 @@ export async function runRound(
     ctx = { ...ctx, issuesAperte: result.issues };
   }
 
-  ctx = { ...ctx, presentation: (await step('cliente-difficile', () => runClienteDifficile(ctx))).presentation };
+  ctx = { ...ctx, presentation: (await step('cliente-difficile', () => runClienteDifficile({ ...ctx, provider: providerVerifica }))).presentation };
 
   return {
     presentation: ctx.presentation,

@@ -1,5 +1,9 @@
 export * from './transcript.ts';
 export * from './provider.ts';
+export * from './modelli/rete.ts';
+export * from './modelli/fornitori.ts';
+export * from './modelli/archivio.ts';
+export { GestoreModelli, gestoreDaAmbiente, fornitoreCopione } from './modelli/gestore.ts';
 export * from './llmText.ts';
 export * from './llmJson.ts';
 export * from './piano.ts';
