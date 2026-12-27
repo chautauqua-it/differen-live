@@ -696,12 +696,13 @@ export function getVotaCss(): string {
   body { display: flex; flex-direction: column; min-height: 100vh; padding: 1.2rem; align-items: stretch; gap: 1.6rem; height: auto; padding-top: 2.4rem; }
   #dl-vote-area:empty { display: none; }
   .dl-pubblico { display: flex; flex-direction: column; gap: 0.7rem; }
-  .dl-pubblico-palco { aspect-ratio: 16 / 9; border-radius: 0.6rem; border: 1px solid var(--panel); }
+  .dl-pubblico-palco { aspect-ratio: 16 / 9; width: min(100%, (100vh - 5.5rem) * 16 / 9); align-self: center; border-radius: 0.6rem; border: 1px solid var(--panel); }
   .dl-pubblico-palco > div { height: 100%; border-radius: inherit; }
   .dl-pubblico .dl-lettura { background: var(--panel); }
   .dl-scelta { display: flex; gap: 0.4rem; }
   .dl-scelta button { flex: 1; min-height: 2.6rem; border-radius: 0.5rem; border: 1px solid var(--accent-dark); background: transparent; color: var(--fg); font-size: 0.95rem; }
   .dl-scelta button[aria-pressed="true"] { background: var(--accent); color: var(--su-accent); border-color: var(--accent); font-weight: 600; }
+  @media (orientation: portrait) { .dl-pubblico-palco { width: 100%; } }
   @media (min-width: 900px) { body { max-width: 1100px !important; margin: 0 auto; } }
   #dl-vote-area { display: flex; flex-direction: column; gap: 1.6rem; width: 100%; }
   .dl-vote-question { font-size: clamp(1.4rem, 6vw, 2rem); text-align: center; margin: 0; }

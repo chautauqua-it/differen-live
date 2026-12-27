@@ -37,6 +37,7 @@ Il numero sopra arriva dal servizio, non è scritto a mano nella slide.
 
 ```svg
 <svg viewBox="0 0 300 120">
+  <title>Due barre di altezza diversa</title>
   <rect x="20" y="60" width="60" height="60" fill="var(--accent)"/>
   <rect x="120" y="20" width="60" height="100" fill="var(--foreground)"/>
 </svg>

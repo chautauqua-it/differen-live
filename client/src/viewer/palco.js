@@ -56,7 +56,7 @@
     if (!globale.FontFace || caricati[nome + peso]) return;
     caricati[nome + peso] = true;
     new FontFace(nome, 'url("' + base + '/marchio/' + encodeURIComponent(file) + '")', { weight: peso })
-      .load().then(function (pronto) { document.fonts.add(pronto); }, function () { /* restano i ripieghi */ });
+      .load().then(function (pronto) { document.fonts.add(pronto); globale.dispatchEvent(new Event('dl-caratteri')); }, function () { /* restano i ripieghi */ });
   }
 
   /** Colori e caratteri come variabili CSS su `e`; i file del marchio si caricano una volta. */
@@ -203,9 +203,7 @@
     else globale.addEventListener('resize', ridimensiona);
     ridimensiona();
     // Con i caratteri del marchio le misure cambiano: si rifà l'adattamento.
-    if (document.fonts && document.fonts.addEventListener) {
-      document.fonts.addEventListener('loadingdone', function () { if (attuale && attuale.slide) adatta(attuale.slide); });
-    }
+    globale.addEventListener('dl-caratteri', function () { if (attuale && attuale.slide) adatta(attuale.slide); });
 
     function vestiPalco(stato) {
       var chiave = JSON.stringify(stato.aspetto);

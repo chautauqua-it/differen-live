@@ -120,7 +120,7 @@ test('Autore: un giro con marchio dà una presentazione che lo rispetta; il tono
       if (/"slides"/.test(system)) {
         return JSON.stringify({ title: 'Il parco', slides: ['Uno', 'Due', 'Tre', 'Quattro'].map((titolo, i) => ({ id: `slide-${i}`, titolo, scopo: 'mostrare', minuti: 1.5 })) });
       }
-      if (/"domande"/.test(system)) return JSON.stringify({ domande: [{ domanda: 'Chi paga?', risposta: 'Il parco, con le sue entrate.' }] });
+      if (/"domande"/.test(system)) return JSON.stringify({ domande: ['Chi paga?', 'Chi pulisce?', 'Quando apre?'].map((domanda) => ({ domanda, risposta: 'Lo dice la presentazione.' })) });
       return 'Fatto.';
     },
   };
