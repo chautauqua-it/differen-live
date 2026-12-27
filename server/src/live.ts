@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { LlmProvider } from '../../copione/src/provider.ts';
 import { fontiDichiarate, slideHype, type Materiale } from '../../copione/src/domandaSlide.ts';
+import { SECONDI_FISSI_PER_SLIDE, stimaSecondiTesto } from '../../copione/src/versioni.ts';
 import { createEmptyPresentation } from '../../client/src/schema/types.ts';
 import { exportHype } from '../../client/src/hype/hype.ts';
 import { DomandeLive, type DomandePubblico, type DomandeRelatore } from './domande.ts';
@@ -94,6 +95,19 @@ export interface ViewerSnapshot {
   domande: DomandePubblico;
 }
 
+/** Proposta di «mi restano N minuti»: solo per il relatore, mai per il pubblico (vedi PresenterSnapshot). */
+export interface PercorsoResiduo {
+  minuti: number;
+  /** Secondi stimati per il percorso proposto (slide tenute dopo quella corrente, chiusura compresa). */
+  secondiStimati: number;
+  /** Slide (dopo quella corrente) che verrebbero saltate: numero 1-based e titolo, per farle vedere a chi parla. */
+  daSaltare: { numero: number; titolo?: string }[];
+  /** Falso se anche solo la chiusura (sempre tenuta) supera il tempo richiesto. */
+  raggiungibile: boolean;
+  /** Già confermata (applicata) o ancora da confermare/annullare. */
+  confermato: boolean;
+}
+
 export interface PresenterSnapshot extends Omit<ViewerSnapshot, 'domande'> {
   /** Anche domande in attesa e proposta di slide: mai esposto al pubblico. */
   domande: DomandeRelatore;
@@ -107,6 +121,8 @@ export interface PresenterSnapshot extends Omit<ViewerSnapshot, 'domande'> {
   /** Note del relatore della slide corrente; mai esposte al pubblico. */
   notes: string[];
   elapsedSeconds: number;
+  /** «Mi restano N minuti»: proposta in corso, se c'è. */
+  percorsoResiduo: PercorsoResiduo | null;
 }
 
 export type VoteResult = 'ok' | 'already-voted' | 'no-open-poll' | 'invalid-option' | 'poll-full';
@@ -270,6 +286,9 @@ export class LiveSession extends EventEmitter {
   private passo = 0;
   private insieme = false;
   private readonly viste = new Set<SlideInScena>();
+  private percorsoResiduo: PercorsoResiduo | null = null;
+  /** Numeri delle slide saltate dall'ultima conferma, con lo stato "chiusa" di prima: per poter annullare. */
+  private salvataggioChiusura: Map<number, boolean> | null = null;
   readonly marchio: Marchio | undefined;
   private readonly aspetto: AspettoPubblico;
   private poll?: InternalPoll;
@@ -371,6 +390,8 @@ export class LiveSession extends EventEmitter {
 
   /** `daFondo`: si arriva tornando indietro, quindi le voci sono già tutte aperte. */
   goTo(index: number, daFondo = false): void {
+    // Una proposta non ancora confermata è solo un'anteprima: cambiare slide la supera, non la applica in ritardo.
+    if (this.percorsoResiduo && !this.percorsoResiduo.confermato) this.percorsoResiduo = null;
     this.currentIndex = this.clampIndex(index);
     const slide = this.slides[this.currentIndex];
     this.passo = daFondo ? slide.vista.passi : 0;
@@ -475,6 +496,77 @@ export class LiveSession extends EventEmitter {
     return { ok: true };
   }
 
+  /** Secondi stimati per una slide originale: stessa regola dichiarata di copione/src/versioni.ts. */
+  private secondiStimatiSlide(s: SlideInScena): number {
+    return stimaSecondiTesto(`${s.title ?? ''}\n${s.text}`) + SECONDI_FISSI_PER_SLIDE;
+  }
+
+  /**
+   * «Mi restano N minuti»: calcola SENZA modello quali slide (dopo quella
+   * corrente) salterebbe per rientrare nel tempo indicato. La chiusura
+   * (l'ultima slide originale) resta sempre tenuta, come apertura/chiusura
+   * in versioni.ts. Non tocca nulla: solo una proposta nello snapshot del
+   * relatore (mai nel pubblico), da confermare o annullare esplicitamente.
+   */
+  proponiTempoResiduo(minuti: number): CommandResult {
+    if (!Number.isFinite(minuti) || minuti <= 0) return { ok: false, message: 'i minuti devono essere un numero maggiore di zero' };
+    const budgetSecondi = Math.round(minuti * 60);
+    const restanti = this.slides
+      .map((s, i) => ({ s, numero: i + 1 }))
+      .filter(({ s, numero }) => numero > this.currentIndex + 1 && !s.dalVivo && !s.chiusa);
+    if (restanti.length === 0) {
+      this.percorsoResiduo = { minuti, secondiStimati: 0, daSaltare: [], raggiungibile: true, confermato: false };
+      this.emit('change');
+      return { ok: true };
+    }
+    const chiusura = restanti.at(-1)!;
+    const secondiChiusura = this.secondiStimatiSlide(chiusura.s);
+    const raggiungibile = budgetSecondi >= secondiChiusura;
+    const corpo = restanti.slice(0, -1);
+    let usati = secondiChiusura;
+    const tenute = new Set<number>([chiusura.numero]);
+    for (const { s, numero } of corpo) {
+      const secondi = this.secondiStimatiSlide(s);
+      if (usati + secondi <= budgetSecondi) {
+        tenute.add(numero);
+        usati += secondi;
+      }
+    }
+    const daSaltare = restanti
+      .filter(({ numero }) => !tenute.has(numero))
+      .map(({ s, numero }) => ({ numero, ...(s.title !== undefined ? { titolo: s.title } : {}) }));
+    this.percorsoResiduo = { minuti, secondiStimati: usati, daSaltare, raggiungibile, confermato: false };
+    this.emit('change');
+    return { ok: true };
+  }
+
+  /** Applica la proposta: le slide da saltare diventano "chiuse", come quelle dal vivo già concluse (stesso meccanismo: `vicina()` le salta). */
+  confermaTempoResiduo(): CommandResult {
+    if (!this.percorsoResiduo || this.percorsoResiduo.confermato) return { ok: false, message: 'nessuna proposta da confermare' };
+    const salvataggio = new Map<number, boolean>();
+    for (const { numero } of this.percorsoResiduo.daSaltare) {
+      const slide = this.slides[numero - 1];
+      salvataggio.set(numero, slide.chiusa ?? false);
+      slide.chiusa = true;
+    }
+    this.salvataggioChiusura = salvataggio;
+    this.percorsoResiduo = { ...this.percorsoResiduo, confermato: true };
+    this.emit('change');
+    return { ok: true };
+  }
+
+  /** Torna al percorso completo: annulla una proposta non ancora confermata, o disfa quella già applicata. */
+  annullaTempoResiduo(): CommandResult {
+    if (!this.percorsoResiduo) return { ok: false, message: 'nessuna proposta da annullare' };
+    if (this.salvataggioChiusura) {
+      for (const [numero, eraChiusa] of this.salvataggioChiusura) this.slides[numero - 1].chiusa = eraChiusa;
+      this.salvataggioChiusura = null;
+    }
+    this.percorsoResiduo = null;
+    this.emit('change');
+    return { ok: true };
+  }
+
   /** Torna alla slide da cui si era partiti; da lì «Avanti» prosegue la presentazione. */
   tornaAlFilo(): CommandResult {
     if (this.insieme && !this.filo) return this.mostraInsieme(false);
@@ -569,6 +661,7 @@ export class LiveSession extends EventEmitter {
       next: successiva === null ? null : this.slideView(successiva),
       notes: [...this.slides[this.currentIndex].notes],
       elapsedSeconds: Math.max(0, Math.floor((now.getTime() - this.startedAt.getTime()) / 1000)),
+      percorsoResiduo: this.percorsoResiduo,
     };
   }
 }
@@ -632,7 +725,10 @@ export interface LiveCommand {
     | 'slide-mostra'
     | 'vista-insieme'
     | 'vai-a-luogo'
-    | 'torna-al-filo';
+    | 'torna-al-filo'
+    | 'tempo-proponi'
+    | 'tempo-conferma'
+    | 'tempo-annulla';
   /** Per 'vai-a-slide' e 'vai-a-luogo': numero di slide 1-based (come lo direbbe un umano). */
   numero?: number;
   /** Per 'domanda-approva', 'domanda-scarta', 'slide-prepara' (domanda) e 'slide-mostra' (proposta). */
@@ -642,6 +738,8 @@ export interface LiveCommand {
   /** Per 'apri-sondaggio' e 'domanda-aggiungi'. */
   domanda?: string;
   opzioni?: string[];
+  /** Per 'tempo-proponi': quanti minuti restano a chi presenta. */
+  minuti?: number;
 }
 
 /** Messaggi per una domanda rifiutata, uguali per pubblico e relatore. */
@@ -724,6 +822,13 @@ export function applyLiveCommand(session: LiveSession, command: LiveCommand): Co
       return session.vaiALuogo(command.numero as number);
     case 'torna-al-filo':
       return session.tornaAlFilo();
+    case 'tempo-proponi':
+      if (typeof command.minuti !== 'number') return { ok: false, message: 'manca "minuti"' };
+      return session.proponiTempoResiduo(command.minuti);
+    case 'tempo-conferma':
+      return session.confermaTempoResiduo();
+    case 'tempo-annulla':
+      return session.annullaTempoResiduo();
     default: {
       const azione = (command as { azione?: string }).azione;
       return { ok: false, message: `azione sconosciuta: ${azione ?? '(mancante)'}` };
