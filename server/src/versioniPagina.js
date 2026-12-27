@@ -138,8 +138,14 @@
     ev.preventDefault();
     var chiave = $('accesso-chiave').value;
     occupa(ev.target, true);
+    // Dopo l'accesso serve SEMPRE un giro di "stato" per avere il codice
+    // anti-CSRF della sessione: senza, ogni POST successivo (proponi,
+    // escludi, approva) verrebbe rifiutato con "la pagina è scaduta"
+    // anche a sessione appena aperta (difetto trovato con un browser vero
+    // il 27/12/2026: il pannello si apriva ma ogni azione falliva subito).
     chiama('POST', 'accesso', { chiave: chiave })
-      .then(function () { mostraPannello(); avvisa(''); $('accesso-chiave').value = ''; $('contenuto').focus(); }, function (e) { avvisa(e.message, true); $('accesso-chiave').select(); })
+      .then(function () { return chiama('GET', cfg.presentationId + '/stato'); })
+      .then(function (d) { mostraPannello(); disegnaProposta(d.proposta); avvisa(''); $('accesso-chiave').value = ''; $('contenuto').focus(); }, function (e) { avvisa(e.message, true); $('accesso-chiave').select(); })
       .then(function () { occupa(ev.target, false); });
   });
 
