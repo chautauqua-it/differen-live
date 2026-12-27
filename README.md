@@ -18,6 +18,7 @@ Made to be a companion to [Hype](https://github.com/omacom/hype), the presentati
 - **Live widgets**: status board, big numbers, bars, trends and milestones. The data is a plain table in the file, with its source and reading date.
 - **Canvas**: when a deck declares it, a map you zoom into and out of, with a guided path, an overview and a way back. Room, presenter and audience move together; reduced motion becomes a dissolve.
 - **Brand package**: colours with checked contrast, fonts, logos, tone and limits in one folder. The Verifier points to the slide and proposes the fix; safe fixes are applied for you.
+- **Your own models**: a settings page to connect OpenAI-compatible servers (Ollama, llama.cpp and vLLM included), Anthropic and Google, with a choice per task, a try-out, and a label that says whether data stays home.
 - **Marked PDF**: every download carries a visible and an invisible code for its recipient.
 
 ## What is next
@@ -39,7 +40,7 @@ npm test
 npm run demo
 ```
 
-The demo opens `examples/parco-fiumelento.hype.md`, an invented park, and prints four local addresses: room screen, presenter view, audience page and a personal link. The interface and most code comments are in Italian for now.
+The demo opens `examples/parco-fiumelento.hype.md`, an invented park, and prints five local addresses: room screen, presenter view, audience page, a personal link and the models page. The interface and most code comments are in Italian for now.
 
 ## Layout
 
@@ -52,7 +53,34 @@ The demo opens `examples/parco-fiumelento.hype.md`, an invented park, and prints
 | `skills/` | Skills for agents: write, review, present | MIT |
 | `examples/` | Example decks and an example brand | MIT |
 
-Model access is up to you: set `COPIONE_LLM_CMD` to a command that reads a JSON prompt and prints text. `copione/scripts/llm-claude.sh` is an example for local trials only: do not use it at a public event, see section 6 of the threat model. Try the question flow with `node scripts/demo.ts 4173 biblioteca-quartiere`.
+## Models
+
+You bring your own. Start the demo, open the models page it prints, enter the key shown next to it and add a model:
+
+| Type | Works with | Address |
+|---|---|---|
+| OpenAI-compatible | OpenAI, Ollama, llama.cpp, vLLM and similar | `https://api.openai.com/v1`, `http://localhost:11434/v1` |
+| Anthropic | Anthropic | `https://api.anthropic.com` |
+| Google | Google | `https://generativelanguage.googleapis.com/v1beta` |
+
+So far the three APIs have been tested against local stand-ins, not against the real services.
+
+- **One default, optional choices** for writing, checking and live slides, plus an optional fallback. A model that stays home never falls back to an external one: you get an error instead.
+- **Try it** writes and checks a slide about an invented park, then says how long it took and whether it suits live slides.
+- **Stays home or goes to a provider** is worked out from the address, and checked again on every request.
+- **Keys** stay on the server, encrypted. You can replace or delete them, not read them back.
+- **Limits**: allowed providers, and a token cap per presentation for providers that report usage.
+
+| Variable | Meaning |
+|---|---|
+| `DIFFEREN_LIVE_MODELLI_SECRET` | Encrypts the keys, at least 32 bytes. Without it the server refuses to store a key. |
+| `DIFFEREN_LIVE_MODELLI_RETE` | `pubblica`: public HTTPS hosts only. `locale`: your own network too. Default: `pubblica` for the server, `locale` for the demo and the command line. |
+| `DIFFEREN_LIVE_DATA_DIR` | Where the settings live. Without it the demo uses a temporary folder. |
+| `COPIONE_LLM_CMD` | Optional command that reads a JSON prompt and prints text. Used until you choose a default model, and only settable here. |
+
+The command line uses the same settings when `DIFFEREN_LIVE_DATA_DIR` and the secret are set. `copione/scripts/llm-claude.sh` is an example command for local trials only: do not use it at a public event, see section 6 of the threat model. Try the question flow with `node scripts/demo.ts 4173 biblioteca-quartiere`.
+
+## Format
 
 Everything we add to a Hype file lives in comments that Hype ignores, next to a static alternative it shows: see [FORMATO.md](FORMATO.md). Check a deck with:
 

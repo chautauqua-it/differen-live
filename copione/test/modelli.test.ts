@@ -506,3 +506,31 @@ test('l’errore del modello resta riconoscibile attraverso il copione', async (
   );
   assert.equal(s.viste.length, 1, 'una chiave rifiutata non si ritenta');
 });
+
+test('copione: la riga di comando usa la configurazione; un errore resta leggibile e senza chiave', async (t) => {
+  const s = await finto(t, (v, _q, res) => json(res, { eco: v.headers }, 401));
+  const { g, dir } = gestore(t);
+  g.scegli({ predefinito: await g.salva(undefined, dati(s.base)) });
+  const lavoro = join(dir, 'presentazione');
+  const cli = new URL('../src/cli.ts', import.meta.url).pathname;
+  const env = { PATH: process.env.PATH, DIFFEREN_LIVE_DATA_DIR: dir, DIFFEREN_LIVE_MODELLI_SECRET: SEGRETO };
+  await promisify(execFile)(process.execPath, [cli, 'nuova', lavoro, 'Presentazione sul parco, 5 minuti'], { env });
+  await assert.rejects(promisify(execFile)(process.execPath, [cli, 'rigira', lavoro], { env }), (e: { stderr: string }) => /rifiutato la chiave/.test(e.stderr) && !e.stderr.includes(CHIAVE));
+  assert.equal(s.viste.length, 1);
+  for (const f of readdirSync(lavoro)) assert.ok(!readFileSync(join(lavoro, f), 'utf8').includes(CHIAVE), f);
+});
+
+test('copione: chi controlla usa il modello di «verifica», gli altri quello di «scrittura»', async (t) => {
+  const lavoro = join(cartella(t), 'copione.jsonl');
+  writeFileSync(lavoro, '');
+  let verifiche = 0;
+  const verifica = { name: 'verifica', generate: async () => { verifiche += 1; throw new Error('fermo qui'); } };
+  const { addHumanMessage, runRound } = await import('../src/orchestrator.ts');
+  const { createEmptyPresentation } = await import('../../client/src/schema/types.ts');
+  addHumanMessage(lavoro, 'Presentazione sul parco, 5 minuti');
+  await assert.rejects(
+    runRound(lavoro, createEmptyPresentation('p', 'Il parco'), { slides: [] } as never, { testo: 'Presentazione sul parco, 5 minuti', temaMinuti: 5 }, fornitoreCopione(undefined, 'scrittura', 'p', {}), undefined, verifica),
+    /cliente-difficile/,
+  );
+  assert.equal(verifiche, 1);
+});

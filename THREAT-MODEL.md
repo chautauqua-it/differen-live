@@ -35,6 +35,9 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 - `POST /live/<id>/sessione` — crea una sessione Live.
 - `POST /live/<id>/revoca-regia` — invalida il token di regia corrente.
 - `GET /verifica-copia/<codice>` — risale al destinatario di un PDF.
+- `/impostazioni/api/*` — modelli, chiavi, scelte e limiti. Dal browser la
+  chiave si scambia con un cookie di sessione (`/impostazioni/api/accesso`).
+  La pagina `/impostazioni/modelli` è raggiungibile da tutti ma vuota.
 
 ## 2. Dati trattati (classificazione)
 
@@ -45,6 +48,8 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 | Domande del pubblico | `DomandeLive` (in memoria) | **Possibile** (testo libero) | In attesa: solo relatore. Approvate: pubblico. Preparando una slide, il testo va al modello configurato. Scartate: cancellate |
 | Proposta di slide e note generate | `DomandeLive` (in memoria) | No | Solo relatore, fino a «Mostra»; le note restano solo sue |
 | Note del relatore | `ParsedSlide.notes` | No (contenuto editoriale) | Solo con token di regia valido |
+| Chiavi dei modelli | `modelli.json`, cifrate | No (credenziali) | Solo il fornitore a cui appartengono |
+| Consumi per presentazione | `modelli-consumi.jsonl` | No | Solo amministrazione |
 | Token di regia, chiave admin, segreto HMAC | env/memoria | No (credenziali, non dati personali) | Mai loggati, mai nelle risposte di errore |
 
 Conseguenza pratica: il registro delle aperture (che contiene nomi) **non va
@@ -194,11 +199,48 @@ Id di presentazione, media, marchio e caratteri sono nomi, mai percorsi. Dopo
 la risoluzione dei link simbolici il file deve stare nella sua cartella
 (`fileConfinato`), entro un limite di dimensione.
 
+### Chiavi dei modelli
+- **Lettura del file o di una sua copia.**
+  Mitigazione: AES-256-GCM con chiave derivata da
+  `DIFFEREN_LIVE_MODELLI_SECRET`, che sta solo nell'ambiente; file 0600. Senza
+  segreto il salvataggio è rifiutato. Chi legge anche l'ambiente o la memoria
+  del processo ha tutto: qui la cifratura non aiuta.
+- **Chiave restituita da API, eventi, registri, esportazione o errori.**
+  Mitigazione: lo stato si compone campo per campo e dice solo se una chiave
+  c'è. Il testo di errore di un fornitore non si riporta mai; una risposta che
+  contiene la chiave si scarta. Test: `impostazioni.test.ts` la cerca in tutti
+  questi punti.
+- **Farsi spedire la chiave cambiando l'indirizzo.**
+  Mitigazione: cambiando tipo o indirizzo va riscritta; nel file è legata al
+  suo indirizzo e spostarla la rende illeggibile.
+- **Uso della sessione di amministrazione da un altro sito (CSRF).**
+  Mitigazione: cookie `HttpOnly`, `SameSite=Strict`, limitato a
+  `/impostazioni`, più codice per sessione, controllo dell'origine e solo JSON.
+  Scade dopo 30 minuti fermi o 8 ore. Cinque tentativi di accesso al minuto per IP.
+- **Eseguire comandi dal pannello.**
+  Mitigazione: il comando esterno si imposta solo nell'ambiente.
+
+### Dove vanno i dati
+Al fornitore arrivano solo nome del modello, istruzioni e testo del compito: i
+test confrontano corpo e intestazioni con un elenco chiuso. «Resta in casa» si
+ricava dall'indirizzo e si ricontrolla a ogni richiesta: se il nome ora porta su
+Internet, non parte nulla. Da un modello di casa, o dal comando esterno, la
+riserva può essere solo un modello di casa.
+
 ### SSRF / richieste lato server verso l'esterno
-Non applicabile: il servizio non effettua mai richieste HTTP verso URL
-fornite da un chiamante (l'unico uso di un URL esterno è la costruzione
-dell'URL di voto per il QR, usando l'header `Host` della richiesta stessa
-per comporre un percorso locale — non una richiesta in uscita).
+Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
+- **Raggiungere la rete interna o i metadati cloud da un servizio condiviso.**
+  Mitigazione: modo `pubblica`, predefinito di `serve.ts`: solo HTTPS e solo
+  indirizzi pubblici, qualunque sia la forma in cui sono scritti (decimale,
+  ottale, IPv4 dentro IPv6, NAT64). Basta un indirizzo interno fra quelli del
+  nome per rifiutare.
+- **Rinvii verso l'interno.** Mai seguiti.
+- **DNS che cambia fra controllo e connessione.**
+  Mitigazione: una sola risoluzione per richiesta; ci si collega agli stessi
+  indirizzi controllati. I proxy dell'ambiente si ignorano.
+- **Installazione propria** (modo `locale`): la rete di casa è ammessa, anche
+  in HTTP. Metadati cloud, indirizzi speciali e HTTP verso Internet no.
+- **Server lenti o risposte enormi.** Tempo massimo totale, 2 MB, annullamento.
 
 ## 5. Verifiche fatte prima di questo passo
 
@@ -229,7 +271,8 @@ per comporre un percorso locale — non una richiesta in uscita).
    Una vista `/p/<link>` già aperta resta visibile dopo la revoca, finché non
    si ricarica.
 
-7. **Bloccante per un evento pubblico:** `copione/scripts/llm-claude.sh` usa la
+7. **Bloccante per un evento pubblico** se si usa questo comando, non per i
+   modelli collegati dal pannello: `copione/scripts/llm-claude.sh` usa la
    CLI locale, che passa al modello l'email dell'account e la cartella di
    lavoro, senza un'opzione per toglierle (verificato il 27/12/2026). I
    controlli e l'anteprima riducono il rischio ma non lo azzerano: un dato
@@ -245,7 +288,19 @@ per comporre un percorso locale — non una richiesta in uscita).
     modello: da valutare con chi segue la conformità, con un'informativa sulla
     pagina, prima dell'uso con persone esterne.
 
+11. «Resta in casa» descrive l'indirizzo chiamato. Un server locale può
+    inoltrare altrove: riconosciamo solo i modelli il cui nome finisce in
+    `cloud`, come quelli di Ollama.
+12. Il tetto si controlla prima di ogni richiesta: l'ultima, o più richieste
+    insieme, possono superarlo. Senza consumi dichiarati non vale.
+13. Chi ha la chiave di amministrazione gestisce i modelli di tutto il
+    servizio: non ci sono ancora utenti, organizzazioni o scelte personali.
+14. Le tre API sono provate con server finti, non ancora con fornitori veri.
+
 ## 7. Riferimenti
+
+- `copione/src/modelli/` — indirizzi ammessi, API, cifratura, scelte e limiti.
+- `server/src/impostazioni.ts` — accesso, CSRF e API del pannello.
 
 - `copione/src/domandaSlide.ts`, `server/src/domande.ts` — domande e slide dal vivo.
 
