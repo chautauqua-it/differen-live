@@ -88,7 +88,7 @@ export function pulisciSvg(markup: string, prefisso = ''): string {
   let out = '';
   let elementi = 0;
   let ultimo = 0;
-  const tag = /<(\/?)([A-Za-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/g;
+  const tag = /<(\/?)([A-Za-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^"'<>])*)>/g;
   const testo = (s: string) => {
     if (aperti.length > 0 && scartati.length === 0) out += codifica(decodifica(s));
   };
@@ -129,6 +129,6 @@ export function pulisciSvg(markup: string, prefisso = ''): string {
 
 /** Titolo dichiarato di un disegno (`<title>`), per PDF e lettori di schermo. */
 export function titoloSvg(markup: string): string | undefined {
-  const m = markup.match(/<title[^>]*>([^<]*)<\/title>/i);
+  const m = markup.match(/<title[^<>]*>([^<]*)<\/title>/i);
   return m ? decodifica(m[1]).trim() || undefined : undefined;
 }

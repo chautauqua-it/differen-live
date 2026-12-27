@@ -4,8 +4,13 @@
 
 import { escapeHtml } from '../renderer/render.ts';
 
+/** Oltre, il testo resta com'è: su righe enormi le espressioni qui sotto diventano lentissime. */
+const MAX_INLINE = 10_000;
+const MAX_CODICE = 20_000;
+
 /** `*corsivo*`, `**grassetto**`, `_sottolineato_`, `` `codice` ``, come in `hype help format`. */
 export function inlineHtml(testo: string): string {
+  if (testo.length > MAX_INLINE) return escapeHtml(testo);
   const codici: string[] = [];
   const s = escapeHtml(testo.replace(/\u0001/g, '').replace(/`([^`\n]+)`/g, (_t, c: string) => {
     codici.push(c);
@@ -133,7 +138,7 @@ export function codiceHtml(codice: string, lang: string): string {
     : /^(sql|lua|haskell|hs)$/.test(l)
       ? '--[^\\n]*'
       : '\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/';
-  if (l === '' || l === 'text' || l === 'txt') return escapeHtml(codice);
+  if (l === '' || l === 'text' || l === 'txt' || codice.length > MAX_CODICE) return escapeHtml(codice);
   const re = new RegExp(
     `(${commento})|("(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'|\`[^\`]*\`)|\\b(\\d[\\d_]*(?:\\.\\d+)?)\\b|([A-Za-z_][\\w]*)`,
     'g',
