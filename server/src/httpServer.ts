@@ -25,6 +25,7 @@ import type { GestoreModelli } from '../../copione/src/modelli/gestore.ts';
 import { creaImpostazioni, type Impostazioni } from './impostazioni.ts';
 import { creaVersioniApi, type VersioniApi } from './versioniApi.ts';
 import { creaContinuaApi, creaContinuaPubblico, richiestaDaStessaOrigine, type ContinuaApi, type ContinuaPubblico, type LimitiContinua } from './continuaApi.ts';
+import { creaGestioneApi, type ArchivioLink, type GestioneApi } from './gestioneApi.ts';
 import type { ContinuaStore, GestoreDomandaGirata } from './continuaStore.ts';
 import { loadParsedPresentation, percorsoFileMarchio } from './presentationContent.ts';
 import { linguaDi } from '../../copione/src/versioni.ts';
@@ -111,6 +112,8 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   provaReazioneTimeoutMs?: number;
   /** Cartella delle presentazioni (dove vivono gli `<id>.hype.md`): se c'è, abilita «Una storia, molte versioni» su /versioni/*; le versioni nascono lì accanto, mai altrove. */
   cartellaPresentazioni?: string;
+  /** Se presente, abilita la pagina di gestione su /gestione, con i link personali creati da lì. */
+  archivioLink?: ArchivioLink;
   /** Se presente, abilita «la presentazione che continua da sola» su /continua/* e sulle domande del link personale (/p/<link>/domanda*). */
   continuaStore?: ContinuaStore;
   /** Modello per «dopo-incontro» quando manca il pannello Impostazioni › Modelli (come `domandaProvider`). */
@@ -377,13 +380,48 @@ export function createHttpServer(deps: HttpServerDeps): Server {
   const continuaApi = continuaDeps && creaContinuaApi(continuaDeps);
   const continuaPubblico = continuaDeps && creaContinuaPubblico(continuaDeps);
 
+  const gestioneApi = deps.archivioLink && creaGestioneApi({ ...deps, archivioLink: deps.archivioLink });
+
   return createServer((req, res) => {
     try {
-      handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico);
+      handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico, gestioneApi);
     } catch (err) {
       sendInternalError(res, err);
     }
   });
+}
+
+/** Apre la sala di una presentazione; undefined se non esiste o non ha slide. */
+export function avviaLive(deps: HttpServerDeps, presentationId: string) {
+  const parsed = loadParsedPresentation(deps.presentations, presentationId);
+  if (!parsed || parsed.slides.length === 0) return undefined;
+  const session = deps.liveRegistry.create({
+    presentationId,
+    slides: parsed.slides,
+    title: parsed.title,
+    regiaToken: generateRegiaToken(),
+    domandaProvider: deps.modelli?.fornitore('dal-vivo', presentationId) ?? deps.domandaProvider,
+    preparazioneTimeoutMs: deps.preparazioneTimeoutMs,
+    colori: parsed.colori,
+    marchio: parsed.marchio,
+  });
+  return { session, avvisi: parsed.avvisi };
+}
+
+/** Come avviaLive, per la sala di prova. */
+export function avviaProva(deps: HttpServerDeps, registro: SalaProvaRegistry, presentationId: string) {
+  const parsed = loadParsedPresentation(deps.presentations, presentationId);
+  if (!parsed || parsed.slides.length === 0) return undefined;
+  const sessione = registro.create({
+    presentationId,
+    slides: parsed.slides,
+    title: parsed.title,
+    token: generateProvaToken(),
+    provider: deps.modelli?.fornitore('sala-prova', presentationId) ?? deps.salaProvaProvider,
+    timeoutMs: deps.provaTimeoutMs,
+    reazioneTimeoutMs: deps.provaReazioneTimeoutMs,
+  });
+  return { sessione, avvisi: parsed.avvisi };
 }
 
 /** Un sondaggio aperto da chi arriva via HTTPS deve restare su HTTPS: il protocollo lo dichiara nginx. */
@@ -419,6 +457,7 @@ function handleRequest(
   versioniApi?: VersioniApi,
   continuaApi?: ContinuaApi,
   continuaPubblico?: ContinuaPubblico,
+  gestioneApi?: GestioneApi,
 ): void {
   let url: URL;
   try {
@@ -432,6 +471,11 @@ function handleRequest(
 
   if (impostazioni && /^\/impostazioni(\/|$)/.test(url.pathname)) {
     impostazioni(req, res, url.pathname).catch((err) => sendInternalError(res, err));
+    return;
+  }
+
+  if (gestioneApi && /^\/gestione(\/|$)/.test(url.pathname)) {
+    gestioneApi(req, res, url.pathname).catch((err) => sendInternalError(res, err));
     return;
   }
 
@@ -715,30 +759,20 @@ function handleRequest(
         sendJson(res, 403, { ok: false, message: 'chiave di amministrazione mancante o non valida' });
         return;
       }
-      const parsed = loadParsedPresentation(deps.presentations, presentationId);
-      if (!parsed || parsed.slides.length === 0) {
-        sendJson(res, 404, { ok: false, message: 'presentazione sconosciuta' });
-        return;
-      }
-      const regiaToken = generateRegiaToken();
       try {
-        const session = deps.liveRegistry.create({
-          presentationId,
-          slides: parsed.slides,
-          title: parsed.title,
-          regiaToken,
-          domandaProvider: deps.modelli?.fornitore('dal-vivo', presentationId) ?? deps.domandaProvider,
-          preparazioneTimeoutMs: deps.preparazioneTimeoutMs,
-          colori: parsed.colori,
-          marchio: parsed.marchio,
-        });
+        const avviata = avviaLive(deps, presentationId);
+        if (!avviata) {
+          sendJson(res, 404, { ok: false, message: 'presentazione sconosciuta' });
+          return;
+        }
+        const { session, avvisi } = avviata;
         sendJson(res, 200, {
           ok: true,
           presentationId,
-          regiaToken,
+          regiaToken: session.regiaToken,
           regiaTokenExpiresAt: session.regiaTokenExpiresAt.toISOString(),
           totalSlides: session.viewerSnapshot().totalSlides,
-          ...(parsed.avvisi ? { avvisi: parsed.avvisi } : {}),
+          ...(avvisi ? { avvisi } : {}),
         });
       } catch (err) {
         if (err instanceof TooManySessionsError) {
@@ -983,29 +1017,20 @@ function handleRequest(
         sendJson(res, 403, { ok: false, message: 'chiave di amministrazione mancante o non valida' });
         return;
       }
-      const parsed = loadParsedPresentation(deps.presentations, presentationId);
-      if (!parsed || parsed.slides.length === 0) {
-        sendJson(res, 404, { ok: false, message: 'presentazione sconosciuta' });
-        return;
-      }
-      const token = generateProvaToken();
       try {
-        const sessione = salaProva.create({
-          presentationId,
-          slides: parsed.slides,
-          title: parsed.title,
-          token,
-          provider: deps.modelli?.fornitore('sala-prova', presentationId) ?? deps.salaProvaProvider,
-          timeoutMs: deps.provaTimeoutMs,
-          reazioneTimeoutMs: deps.provaReazioneTimeoutMs,
-        });
+        const avviata = avviaProva(deps, salaProva, presentationId);
+        if (!avviata) {
+          sendJson(res, 404, { ok: false, message: 'presentazione sconosciuta' });
+          return;
+        }
+        const { sessione, avvisi } = avviata;
         sendJson(res, 200, {
           ok: true,
           presentationId,
-          token,
+          token: sessione.token,
           tokenScadenza: sessione.tokenScadenza.toISOString(),
           totalSlides: sessione.totalSlides,
-          ...(parsed.avvisi ? { avvisi: parsed.avvisi } : {}),
+          ...(avvisi ? { avvisi } : {}),
         });
       } catch (err) {
         if (err instanceof TroppeProveError) {

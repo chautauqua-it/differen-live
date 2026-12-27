@@ -9,7 +9,7 @@
 // blocco ``` non è una nota del relatore (il blocco viene mascherato
 // PRIMA di cercare sia i separatori di slide sia i commenti).
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { importHype } from '../../client/src/hype/hype.ts';
@@ -131,6 +131,8 @@ export function parsePresentationMarkdown(markdown: string): ParsedPresentation 
 /** Sorgente del Markdown Hype di una presentazione, dato il suo id. */
 export interface PresentationSource {
   load(presentationId: string): string | undefined;
+  /** Id di tutte le presentazioni, in ordine. */
+  elenco?(): string[];
   /** Percorso reale di un media citato dalla presentazione, se c'è. */
   media?(presentationId: string, nome: string): string | undefined;
   /** Cartella di un pacchetto marchio, se c'è. */
@@ -172,6 +174,11 @@ export class FilePresentationSource implements PresentationSource {
 
   constructor(baseDir: string) {
     this.baseDir = baseDir;
+  }
+
+  elenco(): string[] {
+    const nomi = readdirSync(this.baseDir, { withFileTypes: true }).map((v) => (v.isDirectory() ? v.name : v.name.endsWith('.hype.md') ? v.name.slice(0, -'.hype.md'.length) : ''));
+    return [...new Set(nomi)].filter((id) => id !== '' && this.trova(id) !== undefined).sort((a, b) => a.localeCompare(b, 'it'));
   }
 
   private trova(presentationId: string): { file: string; cartella: string } | undefined {

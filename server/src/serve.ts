@@ -12,6 +12,7 @@ import { RevocationStore } from './store.ts';
 import { AccessLog } from './accessLog.ts';
 import { FilePresentationSource } from './presentationContent.ts';
 import { ContinuaStore } from './continuaStore.ts';
+import { ArchivioLink } from './gestioneApi.ts';
 import { LiveRegistry } from './live.ts';
 import { SalaProvaRegistry } from './salaProva.ts';
 import { createHttpServer, type HttpServerDeps } from './httpServer.ts';
@@ -64,7 +65,7 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   } catch (err) {
     throw err instanceof ModelloError ? new ConfigError(err.message) : err;
   }
-  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir, continuaStore: new ContinuaStore(config.dataDir), continuaProvider: domandaProvider };
+  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir, archivioLink: new ArchivioLink(`${config.dataDir}/link.json`), continuaStore: new ContinuaStore(config.dataDir), continuaProvider: domandaProvider };
 }
 
 export interface StartedServer {

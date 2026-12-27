@@ -135,6 +135,19 @@ comunque contenuto non destinato ai log).
   superficie nuova; la proposta vive solo in `PresenterSnapshot`, mai nello
   stato pubblico.
 
+## 3quater. Gestione
+
+- **Superficie**: `/gestione` (pagina), `/gestione/api/*` (accesso, stato,
+  avvia, chiudi, prova, link, revoca). Stesso schema delle altre pagine di
+  amministrazione: chiave, cookie di sessione con codice anti-CSRF, oppure
+  `X-Admin-Key`. Lo stato contiene token di regia e link personali: lo vede
+  solo chi amministra.
+- **Dati**: `link.json` (0600) con nome del destinatario, presentazione e
+  scadenza; il link non si salva, si ricalcola dalla firma. Ogni link scade
+  (al massimo un anno) e alla scadenza la riga viene cancellata.
+- **Chiudere la sala** la toglie dal servizio: l'ultima slide non resta
+  pubblica. Una sala aperta non si sostituisce per sbaglio.
+
 ## 3ter. «La presentazione che continua da sola»
 
 - **Superficie**: sul link personale, `GET /p/<link>/domande` e

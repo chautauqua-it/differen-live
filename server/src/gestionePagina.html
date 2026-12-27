@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>differen live! — Gestione</title>
+<link rel="stylesheet" href="/gestione/assets/gestione.css">
+</head>
+<body>
+<a class="salta" href="#contenuto">Vai al contenuto</a>
+<header>
+  <p class="marca">differen live!</p>
+  <button type="button" id="esci" class="piano" hidden>Esci</button>
+</header>
+<main id="contenuto" tabindex="-1">
+  <h1>Le tue presentazioni</h1>
+  <p id="avviso" role="status" aria-live="polite"></p>
+  <form id="accesso" hidden>
+    <label for="accesso-chiave">Chiave di amministrazione</label>
+    <input id="accesso-chiave" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primario">Entra</button>
+  </form>
+  <div id="pannello" hidden>
+    <p id="modelli"></p>
+    <div id="presentazioni"></div>
+  </div>
+</main>
+<script src="/gestione/assets/gestione.js"></script>
+</body>
+</html>

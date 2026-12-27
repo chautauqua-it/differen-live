@@ -25,6 +25,7 @@ import { SalaProvaRegistry, generateProvaToken } from '../server/src/salaProva.t
 import { createSignedLink } from '../server/src/links.ts';
 import { createHttpServer } from '../server/src/httpServer.ts';
 import { gestoreDaAmbiente } from '../copione/src/modelli/gestore.ts';
+import { ArchivioLink } from '../server/src/gestioneApi.ts';
 import { ContinuaStore } from '../server/src/continuaStore.ts';
 import { improntaOriginale } from '../copione/src/versioni.ts';
 
@@ -106,6 +107,7 @@ const server = createHttpServer({
   salaProvaRegistry,
   cartellaPresentazioni,
   continuaStore,
+  archivioLink: new ArchivioLink(join(dir, 'link.json')),
 });
 
 server.listen(port, host, () => {
@@ -121,6 +123,7 @@ server.listen(port, host, () => {
   // delle risposte approvate («la presentazione che continua da sola») senza rifare il conto della firma a mano.
   const link2 = createSignedLink('solo-demo-locale', { presentationId, recipientId: 'prova-2', recipientName: 'Seconda persona di prova', issuedAt: new Date().toISOString() });
   console.log(`  Link personale 2:  ${base}/p/${link2}`);
+  console.log(`  Gestione:          ${base}/gestione   (chiave: ${adminKey})`);
   console.log(`  Sala di prova:     ${base}/prova/${presentationId}/relatore?token=${provaToken}`);
   console.log(`  Versioni:          ${base}/versioni/${presentationId}   (chiave: ${adminKey})`);
   console.log(`  Continua da sola:  ${base}/continua/${presentationId}   (chiave: ${adminKey})`);
