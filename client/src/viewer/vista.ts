@@ -283,6 +283,10 @@ export function controllaDirettive(p: Presentation): RilievoFormato[] {
         if (!t) return nota('tela: manca un "id" valido', 'aggiungere "id" con lettere, cifre o trattini');
         if (tele.has(t.id)) nota(`tela "${t.id}" dichiarata due volte`, 'dare un id diverso');
         tele.set(t.id, { slide, luoghi: 0 });
+        if (t.sfondo && seguente?.type === 'svg') {
+          const vb = seguente.markup.match(/viewBox\s*=\s*["']\s*[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+          if (!vb || Math.abs(Number(vb[1]) / Number(vb[2]) - 16 / 9) > 0.02) nota(`tela "${t.id}": lo sfondo non è 16:9`, 'usare viewBox="0 0 1600 900": altrimenti i luoghi non cadono sul disegno');
+        }
         if (!seguente || seguente.type === 'title') nota(`tela "${t.id}": manca l'alternativa statica`, 'aggiungere sotto la direttiva un disegno, una tabella o un elenco dei luoghi: è ciò che si vede in Hype');
       } else if (b.nome === 'luogo') {
         const l = leggiLuogo(b);

@@ -1,0 +1,416 @@
+// Il palco: mostra nel browser le viste preparate dal servizio. Script
+// semplice, senza moduli né librerie, uguale per schermo, relatore e
+// pubblico. Riceve HTML già pulito (vedi vista.ts); le misure si applicano da
+// qui, perché la CSP non ammette stili scritti nell'HTML.
+//
+//   var palco = DifferenPalco.crea(contenitore, { base: '/live/<id>' });
+//   palco.mostra(stato);   // uno stato del canale Live
+(function (globale) {
+  'use strict';
+
+  var L = 1920;
+  var H = 1080;
+  var memoria = {};
+  var caricati = {};
+
+  function crea(tag, classe, padre) {
+    var e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (padre) padre.appendChild(e);
+    return e;
+  }
+  function tutti(radice, sel) { return Array.prototype.slice.call(radice.querySelectorAll(sel)); }
+
+  function vuoleQuiete() {
+    if (/[?&]movimento=ridotto(&|$)/.test(location.search)) return true;
+    return !!globale.matchMedia && globale.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  // Il servizio manda ogni HTML una volta sola per connessione: qui si ricompone.
+  function ricorda(oggetto, campo) {
+    if (!oggetto) return;
+    if (typeof oggetto[campo] === 'string') memoria[oggetto.chiave] = oggetto[campo];
+    else oggetto[campo] = memoria[oggetto.chiave] || '';
+  }
+  function completa(stato) {
+    ricorda(stato.slide.vista, 'html');
+    if (stato.next) ricorda(stato.next.vista, 'html');
+    if (stato.tela) ricorda(stato.tela, 'sfondo');
+    return stato;
+  }
+
+  function misure(radice) {
+    tutti(radice, '[data-larghezza]').forEach(function (e) { e.style.width = e.dataset.larghezza + '%'; });
+    tutti(radice, '[data-quota]').forEach(function (e) { e.style.width = e.dataset.quota + '%'; });
+    tutti(radice, '[data-velo]').forEach(function (e) { e.style.opacity = e.dataset.velo; });
+    tutti(radice, '[data-colore]').forEach(function (e) { e.style.backgroundColor = e.dataset.colore; });
+  }
+
+  function famiglia(c) {
+    return [c.famiglia].concat(c.ripieghi).map(function (f) {
+      return /^(serif|sans-serif|monospace|system-ui)$/.test(f) ? f : '"' + f + '"';
+    }).join(', ');
+  }
+
+  /** Colori e caratteri come variabili CSS su `e`; i file del marchio si caricano una volta. */
+  function vesti(e, aspetto, base) {
+    Object.keys(aspetto.colori).forEach(function (k) {
+      e.style.setProperty('--' + k.replace(/_/g, '-'), aspetto.colori[k]);
+    });
+    var c = aspetto.caratteri;
+    if (!c) return;
+    ['titoli', 'testo', 'codice'].forEach(function (k) {
+      e.style.setProperty('--f-' + k, famiglia(c[k]));
+      if (c[k].file && globale.FontFace && !caricati[c[k].file]) {
+        caricati[c[k].file] = true;
+        // Il peso viene dal file: un intervallo largo va bene anche per i caratteri variabili.
+        var f = new FontFace(c[k].famiglia, 'url("' + base + '/marchio/' + encodeURIComponent(c[k].file) + '")', { weight: '100 900' });
+        f.load().then(function (pronto) { document.fonts.add(pronto); }, function () { /* restano i ripieghi */ });
+      }
+    });
+  }
+
+  function riempi(dest, html, opz) {
+    dest.innerHTML = html;
+    misure(dest);
+    var coda = opz.token ? '?token=' + encodeURIComponent(opz.token) : '';
+    var indirizzo = function (nome) { return opz.base + '/media/' + encodeURIComponent(nome) + coda; };
+    tutti(dest, '[data-poster]').forEach(function (e) { e.poster = indirizzo(e.dataset.poster); });
+    tutti(dest, '[data-src]').forEach(function (e) {
+      e.src = indirizzo(e.dataset.src);
+      if (e.tagName === 'VIDEO') {
+        if (!opz.audio) e.muted = true; // un solo dispositivo suona: lo schermo della sala
+        if (e.hasAttribute('data-avvia') && !opz.fermo) e.autoplay = true;
+      }
+    });
+  }
+
+  /** Riduce il corpo finché il contenuto sta nella slide, come fa Hype. */
+  function adatta(slide) {
+    var c = slide.querySelector('.dl-contenuto');
+    if (!c) return;
+    var k = 1;
+    var corpo = c.querySelector('.dl-corpo');
+    // Le discendenti dei caratteri sporgono di qualche punto dalla riga: non è un trabocco.
+    var trabocca = function () {
+      return c.scrollHeight > c.clientHeight + 24 || (corpo && (corpo.scrollWidth > corpo.clientWidth + 4 || corpo.scrollHeight > corpo.clientHeight + 24));
+    };
+    slide.style.setProperty('--k', '1');
+    while (k > 0.42 && trabocca()) {
+      k *= 0.95;
+      slide.style.setProperty('--k', String(k));
+    }
+  }
+
+  function conta(e) {
+    if (e.children.length > 0) return;
+    var finale = e.dataset.finale || e.textContent;
+    e.dataset.finale = finale;
+    var m = finale.match(/\d[\d.]*(?:,\d+)?/);
+    if (!m) return;
+    var decimali = (m[0].split(',')[1] || '').length;
+    var migliaia = /\d\.\d{3}/.test(m[0]);
+    var arrivo = Number((migliaia || decimali ? m[0].replace(/\./g, '') : m[0]).replace(',', '.'));
+    if (!isFinite(arrivo) || arrivo === 0) return;
+    var inizio = null;
+    var giro = {};
+    e.dlGiro = giro;
+    (function passo(t) {
+      if (e.dlGiro !== giro) return;
+      if (inizio === null) inizio = t || 0;
+      var q = t ? Math.min(1, (t - inizio) / 900) : 0;
+      if (q >= 1) { e.textContent = finale; return; }
+      var v = (arrivo * (1 - Math.pow(1 - q, 3))).toFixed(decimali).split('.');
+      if (migliaia) v[0] = v[0].replace(/\B(?=(\d{3})+$)/g, '.');
+      e.textContent = finale.replace(m[0], v.join(','));
+      requestAnimationFrame(passo);
+    })(0);
+  }
+
+  function apriPassi(slide, passo, quieto) {
+    tutti(slide, '[data-passo]').forEach(function (e) {
+      var nascosta = Number(e.dataset.passo) > passo;
+      var eraNascosta = e.classList.contains('dl-nascosta');
+      e.classList.toggle('dl-nascosta', nascosta);
+      if (eraNascosta && !nascosta && !quieto) tutti(e, '[data-conta]').forEach(conta);
+    });
+  }
+
+  function anima(slide, quieto) {
+    if (quieto) return;
+    slide.classList.add('dl-viva');
+    tutti(slide, '[data-conta]').forEach(function (e) {
+      if (!e.closest('.dl-nascosta')) conta(e);
+    });
+  }
+
+  // --- Camera -------------------------------------------------------------
+  // Volo «liscio ed efficiente» (van Wijk e Nuij, 2003): ci si allontana
+  // quanto serve per vedere partenza e arrivo insieme, poi ci si avvicina.
+  // È il motivo della tela: chi guarda capisce dove sta andando.
+  function volo(a, b) {
+    var R = 1.35;
+    var dx = b.x - a.x;
+    var dy = b.y - a.y;
+    var u1 = Math.sqrt(dx * dx + dy * dy);
+    if (u1 < 1) {
+      var segno = b.w > a.w ? 1 : -1;
+      var S0 = Math.abs(Math.log(b.w / a.w)) / R;
+      return { S: S0, a: function (s) { var q = S0 ? s / S0 : 1; return { x: a.x + dx * q, y: a.y + dy * q, w: a.w * Math.exp(segno * R * s) }; } };
+    }
+    var R2 = R * R;
+    var b0 = (b.w * b.w - a.w * a.w + R2 * R2 * u1 * u1) / (2 * a.w * R2 * u1);
+    var b1 = (b.w * b.w - a.w * a.w - R2 * R2 * u1 * u1) / (2 * b.w * R2 * u1);
+    var r0 = Math.log(-b0 + Math.sqrt(b0 * b0 + 1));
+    var r1 = Math.log(-b1 + Math.sqrt(b1 * b1 + 1));
+    return {
+      S: (r1 - r0) / R,
+      a: function (s) {
+        var q = (a.w / (R2 * u1)) * (Math.cosh(r0) * Math.tanh(R * s + r0) - Math.sinh(r0));
+        return { x: a.x + dx * q, y: a.y + dy * q, w: (a.w * Math.cosh(r0)) / Math.cosh(R * s + r0) };
+      },
+    };
+  }
+  function morbida(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function trasforma(c) {
+    var s = L / c.w;
+    return 'translate(' + (L / 2 - c.x * s) + 'px,' + (H / 2 - c.y * s) + 'px) scale(' + s + ')';
+  }
+
+  function palco(contenitore, opzioni) {
+    var opz = opzioni || {};
+    contenitore.classList.add('dl-palco');
+    if (opz.soloMappa) contenitore.classList.add('dl-solo-mappa');
+    var cornice = crea('div', 'dl-cornice', contenitore);
+    var piani = crea('div', 'dl-piani', cornice);
+    var telaio = crea('div', 'dl-telaio', cornice);
+    var quieto = !!opz.fermo || vuoleQuiete();
+    var attuale = null; // { chiave, slide, elemento }
+    var tela = null;
+    var aspettoVisto = '';
+
+    function ridimensiona() {
+      var r = contenitore.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var s = Math.min(r.width / L, r.height / H);
+      cornice.style.transform = 'translate(' + (r.width - L * s) / 2 + 'px,' + (r.height - H * s) / 2 + 'px) scale(' + s + ')';
+    }
+    if (globale.ResizeObserver) new ResizeObserver(ridimensiona).observe(contenitore);
+    else globale.addEventListener('resize', ridimensiona);
+    ridimensiona();
+    // Con i caratteri del marchio le misure cambiano: si rifà l'adattamento.
+    if (document.fonts && document.fonts.addEventListener) {
+      document.fonts.addEventListener('loadingdone', function () { if (attuale && attuale.slide) adatta(attuale.slide); });
+    }
+
+    function vestiPalco(stato) {
+      var chiave = JSON.stringify(stato.aspetto);
+      if (chiave === aspettoVisto) return;
+      aspettoVisto = chiave;
+      vesti(contenitore, stato.aspetto, opz.base);
+      telaio.textContent = '';
+      var logo = stato.aspetto.logo;
+      if (logo) {
+        var img = crea('img', 'dl-logo dl-logo-' + logo.posizione, telaio);
+        img.alt = '';
+        img.style.width = logo.quota + '%';
+        img.src = opz.base + '/marchio/' + encodeURIComponent(logo.file);
+      }
+      if (stato.aspetto.piede) {
+        crea('span', 'dl-piede', telaio).textContent = stato.aspetto.piede.testo;
+        if (stato.aspetto.piede.numero) crea('span', 'dl-pagina', telaio);
+      }
+    }
+
+    function nuovaSlide(dest, stato) {
+      riempi(dest, stato.slide.vista.html, opz);
+      var s = dest.firstElementChild;
+      if (stato.slide.dalVivo) {
+        var segno = crea('div', 'dl-dal-vivo');
+        segno.textContent = 'Risposta dal vivo';
+        var c = s.querySelector('.dl-contenuto');
+        c.insertBefore(segno, c.firstChild);
+      }
+      if (!quieto) s.classList.add('dl-anima');
+      adatta(s);
+      apriPassi(s, stato.passo, true);
+      return s;
+    }
+
+    /** Dissolvenza fra piani: slide, o tela intera. Il vecchio piano resta sotto finché il nuovo non copre. */
+    function nuovoPiano() {
+      var vecchi = Array.prototype.slice.call(piani.children);
+      var p = crea('div', 'dl-piano', piani);
+      if (vecchi.length > 0 && !opz.fermo) {
+        p.classList.add('dl-entra');
+        vecchi.forEach(function (v) { v.classList.add('dl-esce'); });
+        setTimeout(function () { vecchi.forEach(function (v) { v.remove(); }); p.classList.remove('dl-entra'); }, 420);
+      } else vecchi.forEach(function (v) { v.remove(); });
+      return p;
+    }
+
+    // --- Tela --------------------------------------------------------------
+    function costruisciTela(stato) {
+      var t = stato.tela;
+      var p = nuovoPiano();
+      p.classList.add('dl-piano-tela');
+      var mondo = crea('div', 'dl-mondo', p);
+      var fondo = crea('div', 'dl-tela-fondo', mondo);
+      if (t.sfondo) riempi(fondo, t.sfondo, opz);
+      var ns = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('class', 'dl-percorso');
+      svg.setAttribute('viewBox', '0 0 ' + L + ' ' + H);
+      mondo.appendChild(svg);
+      if (t.titolo) crea('div', 'dl-tela-titolo', mondo).textContent = t.titolo;
+      tela = { id: t.id, piano: p, mondo: mondo, svg: svg, luoghi: {}, camera: { x: L / 2, y: H / 2, w: L }, volo: null, attivo: null };
+      // Un corpo solo per tutti i luoghi: lo decide il titolo più lungo.
+      var lungo = Math.max.apply(null, t.luoghi.map(function (l) { return l.titolo.length; }));
+      var corpoTitoli = lungo <= 16 ? 230 : lungo <= 40 ? 185 : 145;
+      t.luoghi.forEach(function (l) {
+        var e = crea('div', 'dl-luogo', mondo);
+        e.style.transform = 'translate(' + (l.x * L) / 100 + 'px,' + (l.y * H) / 100 + 'px) scale(' + l.l / 100 + ')';
+        var segna = crea('div', 'dl-segna', e);
+        crea('span', 'dl-segna-numero', segna);
+        var titolo = crea('span', 'dl-segna-titolo', segna);
+        titolo.textContent = l.titolo;
+        titolo.style.fontSize = corpoTitoli + 'px';
+        tela.luoghi[l.x + '|' + l.y] = { e: e, dentro: crea('div', 'dl-dentro', e), l: l, chiave: '' };
+      });
+      mondo.style.transform = trasforma(tela.camera);
+    }
+
+    /** Il numero delle slide può cambiare (slide nate dal vivo), la posizione no: il luogo si riconosce da quella. */
+    function aggiornaLuoghi(stato) {
+      var qui = stato.currentIndex + 1;
+      var svg = tela.svg;
+      svg.textContent = '';
+      var c = stato.tela.luoghi.map(function (l, i) {
+        var v = tela.luoghi[l.x + '|' + l.y];
+        v.l = l;
+        v.e.classList.toggle('dl-visto', l.visto);
+        v.e.classList.toggle('dl-qui', l.numero === qui);
+        v.e.querySelector('.dl-segna-numero').textContent = String(i + 1);
+        return { x: ((l.x + l.l / 2) * L) / 100, y: ((l.y + l.l / 2) * H) / 100, visto: l.visto };
+      });
+      for (var i = 0; i < c.length - 1; i += 1) {
+        var p0 = c[Math.max(0, i - 1)], p1 = c[i], p2 = c[i + 1], p3 = c[Math.min(c.length - 1, i + 2)];
+        var d = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        d.setAttribute('d', 'M' + p1.x + ' ' + p1.y + 'C' + (p1.x + (p2.x - p0.x) / 6) + ' ' + (p1.y + (p2.y - p0.y) / 6) + ' ' +
+          (p2.x - (p3.x - p1.x) / 6) + ' ' + (p2.y - (p3.y - p1.y) / 6) + ' ' + p2.x + ' ' + p2.y);
+        if (p1.visto && p2.visto) d.setAttribute('class', 'dl-fatto');
+        svg.appendChild(d);
+      }
+    }
+
+    function cameraOra() {
+      var v = tela.volo;
+      if (!v) return tela.camera;
+      return v.f.a(morbida(Math.min(1, (performance.now() - v.t0) / v.durata)) * v.f.S);
+    }
+
+    function inquadra(meta, dissolvenza, fatto) {
+      var da = cameraOra();
+      if (tela.anim) tela.anim.cancel();
+      clearTimeout(tela.attesa);
+      tela.volo = null;
+      tela.camera = meta;
+      var fermo = Math.abs(da.x - meta.x) < 1 && Math.abs(da.y - meta.y) < 1 && Math.abs(da.w - meta.w) < 1;
+      if (fermo || opz.fermo || !tela.mondo.animate) {
+        tela.mondo.style.transform = trasforma(meta);
+        fatto();
+        return 0;
+      }
+      if (dissolvenza || quieto) {
+        // Movimento ridotto: nessuno spostamento, solo una dissolvenza.
+        tela.mondo.style.transform = trasforma(da);
+        tela.anim = tela.mondo.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' });
+        tela.attesa = setTimeout(function () {
+          tela.mondo.style.transform = trasforma(meta);
+          tela.anim.cancel();
+          tela.anim = tela.mondo.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 });
+          fatto();
+        }, 190);
+        return 190;
+      }
+      var f = volo(da, meta);
+      var durata = Math.max(700, Math.min(1900, f.S * 620));
+      var quadri = [];
+      for (var i = 0; i <= 48; i += 1) quadri.push({ transform: trasforma(i === 48 ? meta : f.a(morbida(i / 48) * f.S)) });
+      tela.mondo.style.transform = trasforma(meta);
+      tela.anim = tela.mondo.animate(quadri, { duration: durata, easing: 'linear' });
+      tela.volo = { f: f, t0: performance.now(), durata: durata };
+      tela.attesa = setTimeout(function () { tela.volo = null; fatto(); }, durata);
+      return durata;
+    }
+
+    function mostraTela(stato) {
+      if (!tela || tela.id !== stato.tela.id || !tela.piano.isConnected) costruisciTela(stato);
+      aggiornaLuoghi(stato);
+      var corrente = opz.soloMappa ? null : stato.tela.luoghi.filter(function (l) { return l.numero === stato.tela.corrente; })[0];
+      var v = corrente ? tela.luoghi[corrente.x + '|' + corrente.y] : null;
+      var meta = corrente
+        ? { x: ((corrente.x + corrente.l / 2) * L) / 100, y: ((corrente.y + corrente.l / 2) * H) / 100, w: (corrente.l * L) / 100 }
+        : { x: L / 2, y: H / 2, w: L };
+      telaio.classList.toggle('dl-in-tela', !corrente);
+      if (v && v.chiave !== stato.slide.vista.chiave) {
+        v.chiave = stato.slide.vista.chiave;
+        v.slide = nuovaSlide(v.dentro, stato);
+      }
+      if (v) {
+        if (!quieto && tela.attivo !== v) v.slide.classList.remove('dl-viva');
+        apriPassi(v.slide, stato.passo, quieto);
+      }
+      if (tela.attivo === v && tela.meta === meta.x + '|' + meta.y + '|' + meta.w) return;
+      tela.meta = meta.x + '|' + meta.y + '|' + meta.w;
+      Object.keys(tela.luoghi).forEach(function (k) {
+        var altro = tela.luoghi[k];
+        altro.e.classList.remove('dl-arrivato');
+        altro.e.classList.toggle('dl-attivo', altro === v);
+      });
+      tela.attivo = v;
+      attuale = v ? { slide: v.slide } : null;
+      inquadra(meta, stato.tela.dissolvenza, function () {
+        if (!v || tela.attivo !== v) return;
+        v.e.classList.add('dl-arrivato');
+        anima(v.slide, quieto);
+      });
+    }
+
+    function mostra(stato) {
+      vestiPalco(stato);
+      var pagina = telaio.querySelector('.dl-pagina');
+      if (pagina) pagina.textContent = String(stato.slide.index + 1);
+      telaio.classList.toggle('dl-spento', stato.slide.vista.layout === 'immagine' && !(stato.tela && stato.tela.corrente === null));
+      if (stato.tela) {
+        mostraTela(stato);
+        return;
+      }
+      telaio.classList.remove('dl-in-tela');
+      var chiave = stato.slide.vista.chiave + '|' + (stato.slide.title || '');
+      if (attuale && attuale.chiave === chiave) {
+        apriPassi(attuale.slide, stato.passo, quieto);
+        return;
+      }
+      if (tela) { clearTimeout(tela.attesa); tela = null; }
+      var s = nuovaSlide(nuovoPiano(), stato);
+      attuale = { chiave: chiave, slide: s };
+      requestAnimationFrame(function () { anima(s, quieto); });
+    }
+
+    return { mostra: mostra };
+  }
+
+  /** La slide come testo da leggere, per il telefono: stesso contenuto, impaginato sulla larghezza. */
+  function lettura(dest, stato, opz) {
+    var chiave = stato.slide.index + '|' + stato.slide.vista.chiave;
+    if (dest.dlChiave !== chiave) {
+      dest.dlChiave = chiave;
+      vesti(dest, stato.aspetto, opz.base);
+      riempi(dest, stato.slide.vista.html, opz);
+    }
+    apriPassi(dest, stato.passo, true);
+  }
+
+  globale.DifferenPalco = { crea: palco, completa: completa, misure: misure, lettura: lettura, vesti: vesti, volo: volo };
+})(window);

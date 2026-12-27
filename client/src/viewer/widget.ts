@@ -145,7 +145,7 @@ function scala(min: number, max: number): number[] {
 }
 
 function linea(t: Tabella): string {
-  const [W, H, sx, dx, su, giu] = [1000, 400, 78, 150, 18, 42];
+  const [W, H, sx, dx, su, giu] = [1000, 350, 60, 176, 18, 42];
   const serie = t.intestazioni.slice(1).map((nome, i) => ({ nome, valori: t.righe.map((r) => leggiNumero(r[i + 1])) }));
   const tutti = serie.flatMap((s) => s.valori).filter((v): v is number => v !== undefined);
   const tacche = scala(Math.min(...tutti), Math.max(...tutti));

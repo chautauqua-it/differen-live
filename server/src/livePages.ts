@@ -9,14 +9,14 @@
 // un <script type="application/json"> (non eseguibile: CSP non lo tocca),
 // letto dal JS esterno con JSON.parse.
 //
-// Riuso reale del renderer del client (non solo "stessa logica copiata a
-// mano"): `escapeHtml`/`renderInlineMarkdown` sono importati da
-// `client/src/renderer/render.ts` (MIT) e il loro CODICE SORGENTE vero
-// (`.toString()`, Node preserva il testo della funzione dopo aver tolto i
-// tipi — verificato) viene incorporato negli asset JS serviti al browser:
-// zero duplicazione manuale, zero bundler. Non tocca l'import/export Hype.
+// Le slide arrivano come HTML già pulito, preparato dal client
+// (`client/src/viewer/vista.ts`), e le mostra il palco (`palco.js`,
+// `palco.css`), uguale per le tre pagine. `escapeHtml` si riusa prendendone il
+// sorgente con `.toString()`: niente copie a mano, niente bundler.
 
-import { escapeHtml, renderInlineMarkdown } from '../../client/src/renderer/render.ts';
+import { readFileSync } from 'node:fs';
+
+import { escapeHtml } from '../../client/src/renderer/render.ts';
 import { MAX_DOMANDA_LENGTH } from './security.ts';
 
 /** Incorpora JSON in uno <script type="application/json"> in sicurezza (niente chiusura prematura del tag). */
@@ -35,6 +35,7 @@ const BASE_CSS = `
     --accent-dark: #3f5a9e;
     --danger: #e06c75;
     --ok: #7fbf7f;
+    --su-accent: #111;
   }
   * { box-sizing: border-box; min-width: 0; }
   html, body {
@@ -85,15 +86,21 @@ const STATUS_BADGE_HTML =
   '<div class="dl-status-badge"><span class="dl-status-dot" id="dl-status-dot"></span><span id="dl-status-text">connessione...</span></div>';
 
 // --- Asset condivisi (JS) --------------------------------------------------
-// Fonti vere delle due funzioni, prese dal modulo client con .toString():
-// questo è il riuso effettivo (vedi commento in testa al file).
 const SHARED_ESCAPE_HTML_JS = escapeHtml.toString();
-const SHARED_RENDER_MARKDOWN_JS = renderInlineMarkdown.toString();
+const PALCO = (nome: string): string => readFileSync(new URL(`../../client/src/viewer/${nome}`, import.meta.url), 'utf8');
 
-// La CSP blocca `style="…"` nell'HTML inserito: le larghezze si applicano da script.
-const LARGHEZZE_JS = `function applicaLarghezze(el) {
-    Array.prototype.forEach.call(el.querySelectorAll('[data-larghezza]'), function (b) { b.style.width = b.dataset.larghezza + '%'; });
-  }`;
+/** I colori della presentazione valgono anche per ciò che sta attorno al palco. */
+const COLORI_PAGINA_JS = `(function (c) {
+      var r = document.documentElement.style;
+      r.setProperty('--bg', c.background);
+      r.setProperty('--fg', c.foreground);
+      r.setProperty('--accent', c.accent);
+      r.setProperty('--muted', c.dark_foreground);
+      r.setProperty('--ok', c.green);
+      r.setProperty('--su-accent', c.background);
+      r.setProperty('--accent-dark', 'color-mix(in srgb, ' + c.accent + ' 55%, ' + c.background + ')');
+      r.setProperty('--panel', 'color-mix(in srgb, ' + c.foreground + ' 8%, ' + c.background + ')');
+    })(snapshot.aspetto.colori);`;
 
 function readConfigJs(): string {
   return `var cfg = JSON.parse(document.getElementById('dl-config').textContent);`;
@@ -106,7 +113,7 @@ function sseConnectSnippet(pathExpr: string, onEventFnName: string, heartbeatCom
     var es = new EventSource(${pathExpr});
     es.onopen = function () { setStatus('connesso'); };
     es.onmessage = function (ev) {
-      try { ${onEventFnName}(JSON.parse(ev.data)); } catch (e) { /* evento malformato, ignorato */ }
+      try { ${onEventFnName}(DifferenPalco.completa(JSON.parse(ev.data))); } catch (e) { /* evento malformato, ignorato */ if (window.console) console.error(e); }
     };
     // EventSource riconnette da solo sugli errori di rete (comportamento nativo del browser).${heartbeatComment}
     es.onerror = function () { setStatus('riconnessione...'); };
@@ -120,50 +127,48 @@ function sseConnectSnippet(pathExpr: string, onEventFnName: string, heartbeatCom
 
 export function getScreenCss(): string {
   return `${BASE_CSS}
-  body { display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .dl-screen-slide {
-    width: 100%; height: 100vh;
-    display: flex; flex-direction: column; justify-content: center;
-    padding: 6vh 8vw; gap: 1.2rem;
-  }
-  .dl-screen-slide h1 { font-size: clamp(2rem, 5vw, 4rem); margin: 0 0 0.3em 0; }
-  .dl-screen-slide .dl-text { font-size: clamp(1.2rem, 2.6vw, 2.2rem); line-height: 1.4; color: var(--fg); }
-  .dl-screen-slide .dl-text p { margin: 0 0 0.6em 0; }
+  body { overflow: hidden; }
+  /* In sala lo stato si vede solo se qualcosa non va. */
+  .dl-status-badge { transition: opacity 0.4s; }
+  .dl-status-badge:has([data-state="connesso"]) { opacity: 0; }
+  .dl-screen-slide { position: fixed; inset: 0; }
   .dl-counter { position: fixed; bottom: 1rem; right: 1.2rem; font-size: 1rem; color: var(--muted); }
   .dl-poll-overlay {
-    position: fixed; inset: 0; background: var(--bg);
+    position: fixed; inset: 0; z-index: 5; background: var(--bg);
     display: none; flex-direction: row; align-items: center; justify-content: center;
     gap: 6vw; padding: 4vw;
   }
   .dl-poll-overlay.dl-visible { display: flex; }
-  .dl-poll-question { font-size: clamp(1.6rem, 3.4vw, 3rem); max-width: 40vw; }
+  .dl-poll-question { flex: 1; font-size: clamp(1.6rem, 3.4vw, 5rem); font-weight: 700; line-height: 1.15; text-wrap: balance; }
   .dl-poll-qr {
     background: #fff; padding: 1rem; border-radius: 0.8rem; flex-shrink: 0;
     display: flex; align-items: center; justify-content: center;
-    width: calc(min(34vw, 340px) + 2rem); height: calc(min(34vw, 340px) + 2rem);
+    width: 22vw; height: 22vw;
   }
   .dl-poll-qr img { display: block; width: 100%; height: 100%; }
-  .dl-poll-results { width: min(40vw, 520px); display: flex; flex-direction: column; gap: 0.8rem; }
+  .dl-poll-results { flex: 1; font-size: clamp(1rem, 1.7vw, 2.4rem); display: flex; flex-direction: column; gap: 1.2em; }
   .dl-bar-row { display: flex; flex-direction: column; gap: 0.3rem; }
-  .dl-bar-label { display: flex; justify-content: space-between; font-size: 1.1rem; }
-  .dl-bar-track { background: var(--panel); border-radius: 0.4rem; overflow: hidden; height: 1.4rem; }
+  .dl-bar-label { display: flex; justify-content: space-between; }
+  .dl-bar-track { background: var(--panel); border-radius: 0.4rem; overflow: hidden; height: 1.1em; }
   .dl-bar-fill { background: var(--accent); height: 100%; width: 0%; transition: width 0.4s ease; }
   .dl-poll-closed-note { color: var(--muted); font-size: 1rem; margin-top: 0.4rem; }
   .dl-waiting { font-size: 1.4rem; color: var(--muted); }
-  .dl-dal-vivo { color: var(--accent); font-size: clamp(0.9rem, 1.6vw, 1.3rem); text-transform: uppercase; letter-spacing: 0.08em; }
+  /* Grande in copertina, piccolo nella fascia del piede altrove: mai sopra il contenuto. */
   .dl-domande-qr {
-    position: fixed; right: 1.2rem; top: 1.2rem; display: flex; align-items: center; gap: 0.8rem;
-    color: var(--muted); font-size: clamp(0.8rem, 1.2vw, 1.1rem); text-align: right;
+    position: fixed; right: 4vw; bottom: 9vh; z-index: 4; display: flex; align-items: center; gap: 1vw;
+    color: var(--muted); font-size: clamp(0.8rem, 1.2vw, 1.5rem); text-align: right;
   }
-  .dl-domande-qr img { display: block; width: clamp(80px, 9vw, 150px); background: #fff; padding: 0.4rem; border-radius: 0.4rem; }
+  .dl-domande-qr img { display: block; width: clamp(80px, 9vw, 190px); background: #fff; padding: 0.5vw; border-radius: 0.4rem; }
+  .dl-domande-qr.dl-piccolo { left: 50%; right: auto; translate: -50% 0; bottom: 1vh; font-size: clamp(0.6rem, 0.95vw, 1.1rem); }
+  .dl-domande-qr.dl-piccolo br { display: none; }
+  .dl-domande-qr.dl-piccolo img { width: 8.6vh; padding: 0.3vh; }
+  .dl-domande-qr.dl-sulla-mappa { background: var(--bg); padding: 0.4vh 0.8vw; border-radius: 0.4rem; }
 `;
 }
 
 export function getScreenJs(): string {
   return `(function () {
   ${SHARED_ESCAPE_HTML_JS}
-  ${SHARED_RENDER_MARKDOWN_JS}
-  ${LARGHEZZE_JS}
   ${readConfigJs()}
   var eventsPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/eventi';
   var qrPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/qr-voto.svg';
@@ -175,17 +180,22 @@ export function getScreenJs(): string {
     if (statusTextEl) statusTextEl.textContent = s;
   }
 
+  var base = '/live/' + encodeURIComponent(cfg.presentationId);
+  var palco = null;
+
   function onEvent(snapshot) {
     var slideEl = document.getElementById('dl-slide');
+    if (!palco) { slideEl.textContent = ''; palco = DifferenPalco.crea(slideEl, { base: base, audio: true }); }
+    ${COLORI_PAGINA_JS}
+    palco.mostra(snapshot);
     var counterEl = document.getElementById('dl-counter');
-    var badgeHtml = snapshot.slide.dalVivo ? '<div class="dl-dal-vivo">Risposta dal vivo</div>' : '';
-    var titleHtml = snapshot.slide.title ? '<h1>' + escapeHtml(snapshot.slide.title) + '</h1>' : '';
-    var textHtml = renderInlineMarkdown(snapshot.slide.text || '');
-    slideEl.innerHTML = badgeHtml + titleHtml + '<div class="dl-text">' + textHtml + '</div>';
     counterEl.textContent = (snapshot.currentIndex + 1) + ' / ' + snapshot.totalSlides;
+    counterEl.hidden = !!snapshot.aspetto.piede;
 
     var domandeQr = document.getElementById('dl-domande-qr');
     domandeQr.hidden = !snapshot.domande.aperte;
+    domandeQr.classList.toggle('dl-piccolo', snapshot.slide.vista.layout !== 'copertina' || !!snapshot.tela);
+    domandeQr.classList.toggle('dl-sulla-mappa', (!!snapshot.tela && snapshot.tela.corrente === null) || snapshot.slide.vista.layout === 'immagine');
     var domandeImg = document.getElementById('dl-domande-qr-img');
     if (snapshot.domande.aperte && !domandeImg.src) domandeImg.src = qrPath;
 
@@ -210,7 +220,7 @@ export function getScreenJs(): string {
     }).join('');
     if (!poll.open) rows += '<div class="dl-poll-closed-note">Sondaggio chiuso — risultati finali.</div>';
     resultsEl.innerHTML = rows;
-    applicaLarghezze(resultsEl);
+    DifferenPalco.misure(resultsEl);
   }
   ${sseConnectSnippet('eventsPath', 'onEvent')}
 })();
@@ -225,19 +235,21 @@ export function renderScreenPage(presentationId: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>differen live! — schermo</title>
+<link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/schermo.css">
 </head>
 <body>
 ${STATUS_BADGE_HTML}
 <div class="dl-screen-slide" id="dl-slide"><p class="dl-waiting">In attesa della presentazione…</p></div>
 <div class="dl-counter" id="dl-counter"></div>
-<div class="dl-domande-qr" id="dl-domande-qr" hidden><span>Hai una domanda?<br>Scrivila dal telefono</span><img id="dl-domande-qr-img" alt="QR per fare domande e votare"></div>
+<div class="dl-domande-qr" id="dl-domande-qr" hidden><span>Hai una domanda? <br>Scrivila dal telefono</span><img id="dl-domande-qr-img" alt="QR per fare domande e votare"></div>
 <div class="dl-poll-overlay" id="dl-poll-overlay">
   <div class="dl-poll-question" id="dl-poll-question"></div>
   <div class="dl-poll-qr" id="dl-poll-qr"><img id="dl-poll-qr-img" alt="QR per votare"></div>
   <div class="dl-poll-results" id="dl-poll-results"></div>
 </div>
 <script type="application/json" id="dl-config">${config}</script>
+<script src="/live/assets/palco.js"></script>
 <script src="/live/assets/schermo.js"></script>
 </body>
 </html>
@@ -251,15 +263,29 @@ export function getRelatoreCss(): string {
   body { display: flex; flex-direction: column; height: 100vh; padding: 0.6rem; gap: 0.6rem; user-select: none; }
   .dl-top-row { display: flex; gap: 0.6rem; }
   .dl-mini-slide {
-    flex: 1; background: var(--panel); border-radius: 0.6rem; padding: 0.6rem 0.8rem;
-    font-size: 0.85rem; overflow: hidden; max-height: 14vh;
+    flex: 1; background: var(--panel); border-radius: 0.6rem; padding: 0.5rem;
+    font-size: 0.85rem; overflow: hidden;
   }
-  .dl-mini-slide .dl-mini-label { color: var(--muted); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; }
-  .dl-mini-slide h2 { font-size: 0.95rem; margin: 0.2em 0; }
+  .dl-mini-label { color: var(--muted); font-size: 0.75rem; margin-bottom: 0.3rem; }
+  .dl-mini-palco { aspect-ratio: 16 / 9; border-radius: 0.35rem; }
+  .dl-mini-palco:empty { background: var(--bg); }
+  .dl-tela-riga { display: flex; flex-direction: column; gap: 0.5rem; }
+  .dl-tela-riga .dl-luoghi { display: flex; gap: 0.4rem; overflow-x: auto; }
+  .dl-luogo-btn { flex: 0 0 auto; min-height: 2.6rem; padding: 0.4rem 0.8rem; font-size: 0.9rem; border-radius: 0.5rem; border: 1px solid var(--accent-dark); background: transparent; color: var(--fg); }
+  .dl-luogo-btn[aria-current="true"] { background: var(--accent-dark); }
+  @media (min-width: 900px) {
+    body { display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: auto auto 1fr auto auto auto auto; gap: 0.8rem 1.2rem; padding: 1.2rem; }
+    .dl-top-row { grid-row: 1 / -1; flex-direction: column; }
+    .dl-top-row .dl-mini-slide { flex: 0 0 auto; } .dl-top-row #dl-next { width: 55%; }
+    body > :not(.dl-top-row):not(.dl-domande-panel) { grid-column: 2; }
+    .dl-notes { grid-row: 3; font-size: 1.35rem; } .dl-timer { font-size: 2rem; }
+    .dl-domande-panel { left: auto; width: 40%; border-left: 1px solid var(--panel); }
+  }
   .dl-notes {
     flex: 1; background: var(--panel); border-radius: 0.6rem; padding: 1rem;
     font-size: clamp(1.3rem, 5vw, 1.8rem); line-height: 1.45; overflow-y: auto;
   }
+  .dl-notes p { margin: 0 0 0.8em; }
   .dl-notes .dl-note-empty { color: var(--muted); font-size: 1rem; }
   .dl-timer-row { display: flex; align-items: center; justify-content: center; gap: 0.5rem; }
   .dl-timer { font-size: 1.4rem; color: var(--accent); font-variant-numeric: tabular-nums; }
@@ -322,7 +348,6 @@ export function getRelatoreCss(): string {
 export function getRelatoreJs(): string {
   return `(function () {
   ${SHARED_ESCAPE_HTML_JS}
-  ${LARGHEZZE_JS}
   ${readConfigJs()}
   var comandoUrl = '/live/' + encodeURIComponent(cfg.presentationId) + '/comando';
   var regiaPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/regia?token=' + encodeURIComponent(cfg.regiaToken);
@@ -342,7 +367,7 @@ export function getRelatoreJs(): string {
   var touchStartX = null;
   document.addEventListener('touchstart', function (e) {
     // Nel pannello delle domande si scorre e si tocca: mai cambiare slide per sbaglio.
-    touchStartX = e.target.closest('#dl-domande-panel') ? null : e.touches[0].clientX;
+    touchStartX = e.target.closest('#dl-domande-panel, .dl-luoghi') ? null : e.touches[0].clientX;
   }, { passive: true });
   document.addEventListener('touchend', function (e) {
     if (touchStartX === null) return;
@@ -493,11 +518,51 @@ export function getRelatoreJs(): string {
     document.getElementById('dl-timer').textContent = formatTime(elapsed);
   }, 1000);
 
-  function renderMini(el, slide, label) {
-    if (!slide) { el.innerHTML = '<div class="dl-mini-label">' + label + '</div>'; return; }
-    var title = slide.title ? '<h2>' + escapeHtml(slide.title) + '</h2>' : '';
-    el.innerHTML = '<div class="dl-mini-label">' + label + '</div>' + title + '<div>' + escapeHtml((slide.text || '').slice(0, 140)) + '</div>';
+  var base = '/live/' + encodeURIComponent(cfg.presentationId);
+  var opzPalco = { base: base, token: cfg.regiaToken };
+  var palcoOra = DifferenPalco.crea(document.getElementById('dl-current-palco'), opzPalco);
+  var palcoPoi = DifferenPalco.crea(document.getElementById('dl-next-palco'), Object.assign({ fermo: true }, opzPalco));
+
+  function renderPalchi(snap) {
+    document.getElementById('dl-current-label').textContent = 'In corso, ' + (snap.currentIndex + 1) + ' di ' + snap.totalSlides +
+      (snap.slide.vista.passi ? ' (voce ' + snap.passo + ' di ' + snap.slide.vista.passi + ')' : '');
+    palcoOra.mostra(snap);
+    document.getElementById('dl-next-label').textContent = snap.next ? 'Successiva' : 'Fine';
+    document.getElementById('dl-next-palco').hidden = !snap.next;
+    if (snap.next) palcoPoi.mostra({ aspetto: snap.aspetto, slide: snap.next, passo: snap.next.vista.passi });
   }
+
+  // --- Tela: vista d'insieme e luoghi ---
+  var telaRiga = document.getElementById('dl-tela-riga');
+  var insiemeBtn = document.getElementById('dl-insieme');
+  var ultimo = null;
+  function renderTela(snap) {
+    ultimo = snap;
+    telaRiga.hidden = !snap.tela;
+    if (!snap.tela) return;
+    insiemeBtn.hidden = snap.tela.corrente === null && !snap.insieme;
+    insiemeBtn.textContent = snap.insieme ? 'Rientra nella slide' : 'Vista d’insieme';
+    scrivi(document.getElementById('dl-luoghi'), snap.tela.luoghi.map(function (l, i) {
+      return '<button class="dl-luogo-btn" data-numero="' + l.numero + '"' + (l.numero === snap.currentIndex + 1 ? ' aria-current="true"' : '') + '>' +
+        (i + 1) + '. ' + escapeHtml(l.titolo) + (l.visto ? ' ✓' : '') + '</button>';
+    }).join(''));
+    var qui = document.querySelector('.dl-luogo-btn[aria-current]');
+    if (qui) qui.parentNode.scrollLeft = qui.offsetLeft - qui.parentNode.offsetLeft - 16;
+  }
+  function cambiaInsieme() { if (ultimo && ultimo.tela) invia('vista-insieme', { attiva: !ultimo.insieme }); }
+  insiemeBtn.addEventListener('click', cambiaInsieme);
+  document.getElementById('dl-luoghi').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-numero]');
+    if (btn) invia('vai-a-luogo', { numero: Number(btn.dataset.numero) });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.closest('input, textarea, button') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') invia('avanti');
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') invia('indietro');
+    else if (e.key === 'o') cambiaInsieme();
+    else return;
+    e.preventDefault();
+  });
 
   function renderPollLive(poll) {
     var el = document.getElementById('dl-poll-live-results');
@@ -510,12 +575,12 @@ export function getRelatoreJs(): string {
         return '<div class="dl-bar-row"><span>' + escapeHtml(opt) + ': ' + votes + ' (' + pct + '%)</span>' +
           '<div class="dl-bar-track"><div class="dl-bar-fill" data-larghezza="' + pct + '"></div></div></div>';
       }).join('');
-    applicaLarghezze(el);
+    DifferenPalco.misure(el);
   }
 
   function onEvent(snap) {
-    renderMini(document.getElementById('dl-current'), snap.slide, 'In corso (' + (snap.currentIndex + 1) + '/' + snap.totalSlides + ')');
-    renderMini(document.getElementById('dl-next'), snap.next, 'Successiva');
+    renderPalchi(snap);
+    renderTela(snap);
     var notesEl = document.getElementById('dl-notes');
     if (snap.notes && snap.notes.length > 0) {
       notesEl.innerHTML = snap.notes.map(function (n) { return '<p>' + escapeHtml(n) + '</p>'; }).join('');
@@ -565,12 +630,13 @@ export function renderPresenterPage(presentationId: string, regiaToken: string):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>differen live! — relatore</title>
+<link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/relatore.css">
 </head>
 <body>
 <div class="dl-top-row">
-  <div class="dl-mini-slide" id="dl-current"><div class="dl-mini-label">In corso</div></div>
-  <div class="dl-mini-slide" id="dl-next"><div class="dl-mini-label">Successiva</div></div>
+  <div class="dl-mini-slide" id="dl-current"><div class="dl-mini-label" id="dl-current-label">In corso</div><div class="dl-mini-palco" id="dl-current-palco"></div></div>
+  <div class="dl-mini-slide" id="dl-next"><div class="dl-mini-label" id="dl-next-label">Successiva</div><div class="dl-mini-palco" id="dl-next-palco"></div></div>
 </div>
 <div class="dl-timer-row">
   <span class="dl-status-dot" id="dl-status-dot" title="connessione..."></span>
@@ -580,6 +646,10 @@ export function renderPresenterPage(presentationId: string, regiaToken: string):
 <div class="dl-nav-row">
   <button class="dl-nav-btn" id="dl-prev">⟵ Indietro</button>
   <button class="dl-nav-btn" id="dl-next-btn">Avanti ⟶</button>
+</div>
+<div class="dl-tela-riga" id="dl-tela-riga" hidden>
+  <div class="dl-luoghi" id="dl-luoghi" aria-label="Luoghi della mappa"></div>
+  <div class="dl-poll-row"><button class="dl-poll-toggle" id="dl-insieme">Vista d’insieme</button></div>
 </div>
 <div class="dl-poll-row">
   <button class="dl-filo" id="dl-filo" hidden>↩ Torna al filo</button>
@@ -611,6 +681,7 @@ export function renderPresenterPage(presentationId: string, regiaToken: string):
   <div id="dl-poll-live-results"></div>
 </div>
 <script type="application/json" id="dl-config">${config}</script>
+<script src="/live/assets/palco.js"></script>
 <script src="/live/assets/relatore.js"></script>
 </body>
 </html>
@@ -621,8 +692,16 @@ export function renderPresenterPage(presentationId: string, regiaToken: string):
 
 export function getVotaCss(): string {
   return `${BASE_CSS}
-  body { display: flex; flex-direction: column; min-height: 100vh; padding: 1.2rem; align-items: stretch; justify-content: safe center; gap: 2rem; height: auto; padding-top: 2.4rem; }
+  body { display: flex; flex-direction: column; min-height: 100vh; padding: 1.2rem; align-items: stretch; gap: 1.6rem; height: auto; padding-top: 2.4rem; }
   #dl-vote-area:empty { display: none; }
+  .dl-pubblico { display: flex; flex-direction: column; gap: 0.7rem; }
+  .dl-pubblico-palco { aspect-ratio: 16 / 9; border-radius: 0.6rem; border: 1px solid var(--panel); }
+  .dl-pubblico-palco > div { height: 100%; border-radius: inherit; }
+  .dl-pubblico .dl-lettura { background: var(--panel); }
+  .dl-scelta { display: flex; gap: 0.4rem; }
+  .dl-scelta button { flex: 1; min-height: 2.6rem; border-radius: 0.5rem; border: 1px solid var(--accent-dark); background: transparent; color: var(--fg); font-size: 0.95rem; }
+  .dl-scelta button[aria-pressed="true"] { background: var(--accent); color: var(--su-accent); border-color: var(--accent); font-weight: 600; }
+  @media (min-width: 900px) { body { max-width: 1100px !important; margin: 0 auto; } }
   #dl-vote-area { display: flex; flex-direction: column; gap: 1.6rem; width: 100%; }
   .dl-vote-question { font-size: clamp(1.4rem, 6vw, 2rem); text-align: center; margin: 0; }
   .dl-vote-options { display: flex; flex-direction: column; gap: 0.8rem; }
@@ -637,7 +716,7 @@ export function getVotaCss(): string {
     width: 100%; min-height: 5.5rem; padding: 0.8rem; font: inherit; font-size: 1.05rem; resize: vertical;
     border-radius: 0.6rem; border: 2px solid var(--accent-dark); background: var(--panel); color: var(--fg);
   }
-  .dl-domande-invia { width: 100%; min-height: 3rem; font-size: 1.1rem; font-weight: bold; border: none; border-radius: 0.6rem; background: var(--accent); color: #111; }
+  .dl-domande-invia { width: 100%; min-height: 3rem; font-size: 1.1rem; font-weight: bold; border: none; border-radius: 0.6rem; background: var(--accent); color: var(--su-accent); }
   .dl-domande-messaggio { min-height: 1.3em; margin: 0.5rem 0 0; color: var(--muted); }
   .dl-domanda { display: flex; align-items: center; gap: 0.8rem; background: var(--panel); border-radius: 0.6rem; padding: 0.8rem; margin-top: 0.6rem; }
   .dl-domanda-testo { flex: 1; line-height: 1.35; }
@@ -656,7 +735,6 @@ export function getVotaCss(): string {
 export function getVotaJs(): string {
   return `(function () {
   ${SHARED_ESCAPE_HTML_JS}
-  ${LARGHEZZE_JS}
   ${readConfigJs()}
   var eventsPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/eventi';
   var votoUrl = '/live/' + encodeURIComponent(cfg.presentationId) + '/voto';
@@ -685,7 +763,7 @@ export function getVotaJs(): string {
     }).join('');
     area.innerHTML = '<p class="dl-vote-question">' + escapeHtml(poll.question) + '</p>' +
       (note ? '<p class="dl-vote-confirm">' + note + '</p>' : '') + bars;
-    applicaLarghezze(area);
+    DifferenPalco.misure(area);
   }
 
   function renderBallot(poll) {
@@ -776,10 +854,43 @@ export function getVotaJs(): string {
     }).catch(function () { messaggioEl.textContent = 'Connessione assente, riprova.'; });
   });
 
+  // --- La slide sul telefono: da leggere, oppure come in sala ---
+  var base = '/live/' + encodeURIComponent(cfg.presentationId);
+  var palcoEl = document.getElementById('dl-pubblico-palco');
+  var letturaEl = document.getElementById('dl-lettura');
+  var comeInSala = window.matchMedia('(min-width: 900px), (orientation: landscape)').matches;
+  var palchi = {};
+  var ultimoStato = null;
+  function renderSlide(snapshot) {
+    ultimoStato = snapshot;
+    document.getElementById('dl-pubblico').hidden = false;
+    // Da leggere, su una tela: la mappa resta ferma e dice dove siamo, il testo sta sotto.
+    var mappa = !comeInSala && !!snapshot.tela;
+    var insieme = !!snapshot.tela && snapshot.tela.corrente === null;
+    palcoEl.hidden = !comeInSala && !mappa;
+    letturaEl.hidden = comeInSala || insieme;
+    if (!palcoEl.hidden) {
+      var nome = mappa ? 'mappa' : 'sala';
+      if (!palchi[nome]) {
+        palcoEl.appendChild(document.createElement('div')).id = 'dl-palco-' + nome;
+        palchi[nome] = DifferenPalco.crea(document.getElementById('dl-palco-' + nome), { base: base, soloMappa: mappa });
+      }
+      Object.keys(palchi).forEach(function (k) { document.getElementById('dl-palco-' + k).hidden = k !== nome; });
+      palchi[nome].mostra(snapshot);
+    }
+    if (!letturaEl.hidden) DifferenPalco.lettura(letturaEl, snapshot, { base: base, fermo: true });
+    document.getElementById('dl-leggi').setAttribute('aria-pressed', String(!comeInSala));
+    document.getElementById('dl-sala').setAttribute('aria-pressed', String(comeInSala));
+  }
+  document.getElementById('dl-leggi').addEventListener('click', function () { comeInSala = false; if (ultimoStato) renderSlide(ultimoStato); });
+  document.getElementById('dl-sala').addEventListener('click', function () { comeInSala = true; if (ultimoStato) renderSlide(ultimoStato); });
+
   function onEvent(snapshot) {
+    ${COLORI_PAGINA_JS}
+    renderSlide(snapshot);
     renderDomande(snapshot.domande);
     var poll = snapshot.poll;
-    if (!poll) { area.innerHTML = domandeEl.hidden ? '<p class="dl-waiting">In attesa del sondaggio…</p>' : ''; return; }
+    if (!poll) { area.innerHTML = ''; return; }
     var already = false;
     try { already = localStorage.getItem(storageKey) === pollKey(poll); } catch (e) {}
     if (!poll.open) {
@@ -802,12 +913,18 @@ export function renderVotePage(presentationId: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<title>differen live! — vota e fai domande</title>
+<title>differen live! — segui, vota e fai domande</title>
+<link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/vota.css">
 </head>
 <body>
 ${STATUS_BADGE_HTML}
-<div id="dl-vote-area"><p class="dl-waiting">In attesa del sondaggio…</p></div>
+<div id="dl-vote-area"><p class="dl-waiting">In attesa della presentazione…</p></div>
+<section class="dl-pubblico" id="dl-pubblico" aria-label="La slide" hidden>
+  <div class="dl-pubblico-palco" id="dl-pubblico-palco"></div>
+  <div class="dl-lettura" id="dl-lettura"></div>
+  <div class="dl-scelta"><button id="dl-leggi" aria-pressed="true">Da leggere</button><button id="dl-sala" aria-pressed="false">Come in sala</button></div>
+</section>
 <section class="dl-domande" id="dl-domande" hidden>
   <h1>Domande</h1>
   <form id="dl-domanda-form">
@@ -818,6 +935,7 @@ ${STATUS_BADGE_HTML}
   <div id="dl-domande-elenco"></div>
 </section>
 <script type="application/json" id="dl-config">${config}</script>
+<script src="/live/assets/palco.js"></script>
 <script src="/live/assets/vota.js"></script>
 </body>
 </html>
@@ -834,6 +952,8 @@ export interface LiveAsset {
 /** Mappa nome-file -> asset statico, per la route GET /live/assets/<nome>. */
 export function liveAssets(): Record<string, LiveAsset> {
   return {
+    'palco.css': { contentType: 'text/css; charset=utf-8', body: PALCO('palco.css') },
+    'palco.js': { contentType: 'text/javascript; charset=utf-8', body: PALCO('palco.js') },
     'schermo.css': { contentType: 'text/css; charset=utf-8', body: getScreenCss() },
     'schermo.js': { contentType: 'text/javascript; charset=utf-8', body: getScreenJs() },
     'relatore.css': { contentType: 'text/css; charset=utf-8', body: getRelatoreCss() },

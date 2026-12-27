@@ -84,8 +84,9 @@ Testo della slide, normale.
 
 - `x`, `y`: angolo in alto a sinistra; `l`: larghezza. In percento della tela,
   che è 16:9. Il luogo è 16:9 anche lui, quindi è alto `l` percento.
-- `sfondo: true` tiene il disegno sotto i luoghi; altrimenti dal vivo si vedono
-  solo i luoghi e il percorso.
+- `sfondo: true` tiene il disegno sotto i luoghi (serve un `viewBox` 16:9);
+  altrimenti dal vivo si vedono solo i luoghi e il percorso.
+- Dal vivo il titolo sta in alto a sinistra: lasciare libera quella fascia.
 - `movimento: "dissolvenza"` toglie i voli a tutti. Chi ha chiesto al proprio
   dispositivo meno movimento vede comunque dissolvenze.
 - L'ordine delle slide è il percorso guidato. La regia può aprire la «vista
