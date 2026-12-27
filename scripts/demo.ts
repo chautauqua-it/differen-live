@@ -25,6 +25,8 @@ import { SalaProvaRegistry, generateProvaToken } from '../server/src/salaProva.t
 import { createSignedLink } from '../server/src/links.ts';
 import { createHttpServer } from '../server/src/httpServer.ts';
 import { gestoreDaAmbiente } from '../copione/src/modelli/gestore.ts';
+import { ContinuaStore } from '../server/src/continuaStore.ts';
+import { improntaOriginale } from '../copione/src/versioni.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const examplesDir = join(__dirname, '..', 'examples');
@@ -83,6 +85,12 @@ salaProvaRegistry.create({
   provider: modelli.fornitore('sala-prova', presentationId),
 });
 
+// «La presentazione che continua da sola»: accesa e già approvata, così la
+// prova (anche dal link personale stampato sotto) funziona subito.
+const continuaStore = new ContinuaStore(dir);
+await continuaStore.abilita(presentationId, true);
+await continuaStore.approva(presentationId, improntaOriginale(presentations.load(presentationId)!));
+
 // Segreto dei link SOLO per questa demo locale; la chiave di amministrazione
 // cambia a ogni avvio, perché apre anche il pannello dei modelli. Requisiti
 // reali in pubblico: server/src/serve.ts e server/src/security.ts.
@@ -97,6 +105,7 @@ const server = createHttpServer({
   liveRegistry,
   salaProvaRegistry,
   cartellaPresentazioni,
+  continuaStore,
 });
 
 server.listen(port, host, () => {
@@ -108,8 +117,13 @@ server.listen(port, host, () => {
   console.log(`  Voto e domande:    ${base}/live/${presentationId}/vota`);
   const link = createSignedLink('solo-demo-locale', { presentationId, recipientId: 'prova', recipientName: 'Persona di prova', issuedAt: new Date().toISOString() });
   console.log(`  Link personale:    ${base}/p/${link}`);
+  // Un secondo destinatario dello stesso link/presentazione: comodo per provare l'isolamento e il riuso
+  // delle risposte approvate («la presentazione che continua da sola») senza rifare il conto della firma a mano.
+  const link2 = createSignedLink('solo-demo-locale', { presentationId, recipientId: 'prova-2', recipientName: 'Seconda persona di prova', issuedAt: new Date().toISOString() });
+  console.log(`  Link personale 2:  ${base}/p/${link2}`);
   console.log(`  Sala di prova:     ${base}/prova/${presentationId}/relatore?token=${provaToken}`);
   console.log(`  Versioni:          ${base}/versioni/${presentationId}   (chiave: ${adminKey})`);
+  console.log(`  Continua da sola:  ${base}/continua/${presentationId}   (chiave: ${adminKey})`);
   console.log(`  Modelli:           ${base}/impostazioni/modelli   (chiave: ${adminKey})`);
   console.log('');
   console.log('Ctrl+C per fermare. Dati temporanei in:', dir);
