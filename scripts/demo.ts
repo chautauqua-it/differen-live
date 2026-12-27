@@ -3,7 +3,7 @@
 // una sessione Live già pronta, stampando i 3 URL da provare dal vivo:
 // schermo pubblico, vista relatore (con token) e pagina di voto.
 //
-// Uso: node scripts/demo.ts [porta] [esempio]   (default: 4173, neutral-presentation)
+// Uso: node scripts/demo.ts [porta] [esempio]   (default: 4173, parco-fiumelento)
 //
 // Per provare «dalla domanda alla slide»:
 //   COPIONE_LLM_CMD=$PWD/copione/scripts/llm-claude.sh node scripts/demo.ts 4173 biblioteca-quartiere
@@ -23,16 +23,16 @@ import { createProviderFromEnv } from '../copione/src/provider.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const examplesDir = join(__dirname, '..', 'examples');
-const presentationId = 'demo';
 
 const port = Number(process.argv[2] ?? process.env.PORT ?? 4173);
 const host = '127.0.0.1';
-const esempio = process.argv[3] ?? 'neutral-presentation';
+const esempio = process.argv[3] ?? 'parco-fiumelento';
+const presentationId = esempio;
 
 const dir = mkdtempSync(join(tmpdir(), 'differen-live-demo-'));
 const store = new RevocationStore(join(dir, 'revoche.json'));
 const log = new AccessLog(join(dir, 'aperture.jsonl'));
-// examples/<esempio>.hype.md -> presentazione "demo" per questa prova locale.
+// examples/<esempio>.hype.md -> presentazione <esempio>, per questa prova locale.
 const presentations = new FilePresentationSource(examplesDir);
 const liveRegistry = new LiveRegistry();
 
@@ -44,11 +44,15 @@ if (!parsed || parsed.slides.length === 0) {
   process.exit(1);
 }
 
+for (const avviso of parsed.avvisi ?? []) console.warn(`Avviso: ${avviso}`);
+
 const regiaToken = generateRegiaToken();
 liveRegistry.create({
   presentationId,
   slides: parsed.slides,
   title: parsed.title,
+  colori: parsed.colori,
+  marchio: parsed.marchio,
   regiaToken,
   domandaProvider: process.env.COPIONE_LLM_CMD ? createProviderFromEnv() : undefined,
 });

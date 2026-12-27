@@ -15,16 +15,19 @@
 // server) e revoca del token di regia che chiude anche lo stream SSE già
 // aperto entro il prossimo heartbeat.
 
+import { createReadStream, statSync } from 'node:fs';
+import { extname } from 'node:path';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { openLink, downloadMarkedPdf, lookupCopyCode, type DownloadPdfDeps } from './service.ts';
 import type { AccessLog } from './accessLog.ts';
 import type { LlmProvider } from '../../copione/src/provider.ts';
-import { loadParsedPresentation } from './presentationContent.ts';
+import { loadParsedPresentation, percorsoFileMarchio } from './presentationContent.ts';
 import {
   LiveRegistry,
   TooManySessionsError,
   MESSAGGI_DOMANDA,
   applyLiveCommand,
+  creaAlleggeritore,
   generateRegiaToken,
   generateVoterId,
   type LiveCommand,
@@ -138,6 +141,8 @@ export interface SseOptions {
    * un evento identico rivelerebbe che il relatore sta preparando qualcosa.
    */
   soloSeCambia?: boolean;
+  /** Ultimo passaggio prima dell'invio, dopo il confronto di `soloSeCambia` (che vale sullo stato intero). */
+  prepara?: (dati: unknown) => unknown;
 }
 
 /**
@@ -190,10 +195,11 @@ function startSse(
       res.end();
       return;
     }
-    const dati = JSON.stringify(send());
+    const stato = send();
+    const dati = JSON.stringify(stato);
     if (options.soloSeCambia && !battito && dati === ultimo) return;
     ultimo = dati;
-    safeWrite(`data: ${dati}\n\n`);
+    safeWrite(`data: ${options.prepara ? JSON.stringify(options.prepara(stato)) : dati}\n\n`);
   };
   write();
   const onChange = () => write();
@@ -202,6 +208,60 @@ function startSse(
   req.on('close', cleanup);
   res.on('close', cleanup);
   res.on('error', cleanup);
+}
+
+const TIPI_FILE: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
+  '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
+};
+
+/** Consegna un file già confinato da chi chiama. Con `Range`, che alcuni browser pretendono per i video. */
+function sendFile(req: IncomingMessage, res: ServerResponse, percorso: string | undefined): void {
+  const tipo = percorso && TIPI_FILE[extname(percorso).toLowerCase()];
+  if (!percorso || !tipo) {
+    sendJson(res, 404, { ok: false, message: 'file non trovato' });
+    return;
+  }
+  const totale = statSync(percorso).size;
+  // La CSP senza origini vale anche qui: un SVG aperto da solo non esegue nulla.
+  const headers = withSecurity(NON_HTML_CSP, { 'content-type': tipo, 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=300' });
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+  let inizio = 0;
+  let fine = totale - 1;
+  const parziale = m !== null && (m[1] !== '' || m[2] !== '');
+  if (parziale) {
+    if (m[1] === '') inizio = Math.max(0, totale - Number(m[2]));
+    else {
+      inizio = Number(m[1]);
+      if (m[2] !== '') fine = Math.min(fine, Number(m[2]));
+    }
+    if (inizio > fine) {
+      res.writeHead(416, { ...headers, 'content-range': `bytes */${totale}` });
+      res.end();
+      return;
+    }
+    headers['content-range'] = `bytes ${inizio}-${fine}/${totale}`;
+  }
+  headers['content-length'] = String(Math.max(0, fine - inizio + 1));
+  res.writeHead(parziale ? 206 : 200, headers);
+  if (totale === 0) {
+    res.end();
+    return;
+  }
+  const flusso = createReadStream(percorso, { start: inizio, end: fine });
+  flusso.on('error', () => res.destroy());
+  res.on('close', () => flusso.destroy());
+  flusso.pipe(res);
+}
+
+/** Come decodeURIComponent, ma una codifica rotta è un nome che non esiste, non un errore interno. */
+function decodifica(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return '';
+  }
 }
 
 export function createHttpServer(deps: HttpServerDeps): Server {
@@ -349,6 +409,23 @@ function handleRequest(
     }
   }
 
+  // --- File della presentazione: media citati e file del marchio ---------
+  const fileMatch = url.pathname.match(/^\/live\/([^/]+)\/(media|marchio)\/([^/]+)$/);
+  if (fileMatch && method === 'GET') {
+    const presentationId = decodifica(fileMatch[1]);
+    const nome = decodifica(fileMatch[3]);
+    const session = deps.liveRegistry.get(presentationId);
+    let percorso: string | undefined;
+    if (session && fileMatch[2] === 'marchio') {
+      percorso = session.marchio && percorsoFileMarchio(deps.presentations, presentationId, session.marchio, nome);
+    } else if (session?.puoVedereMedia(nome, session.isRegiaToken(regiaTokenFrom(req, url)))) {
+      percorso = deps.presentations.media?.(presentationId, nome);
+    }
+    // Stessa risposta per «non esiste» e «non ancora mostrato»: non si rivela che cosa arriverà.
+    sendFile(req, res, percorso);
+    return;
+  }
+
   // --- Canale Live -------------------------------------------------------
   const liveMatch = url.pathname.match(/^\/live\/([^/]+)\/(sessione|comando|voto|domanda|domanda-voto|slide-dal-vivo\.md|eventi|regia|url-voto|revoca-regia)$/);
   if (liveMatch) {
@@ -376,6 +453,8 @@ function handleRequest(
           regiaToken,
           domandaProvider: deps.domandaProvider,
           preparazioneTimeoutMs: deps.preparazioneTimeoutMs,
+          colori: parsed.colori,
+          marchio: parsed.marchio,
         });
         sendJson(res, 200, {
           ok: true,
@@ -383,6 +462,7 @@ function handleRequest(
           regiaToken,
           regiaTokenExpiresAt: session.regiaTokenExpiresAt.toISOString(),
           totalSlides: session.viewerSnapshot().totalSlides,
+          ...(parsed.avvisi ? { avvisi: parsed.avvisi } : {}),
         });
       } catch (err) {
         if (err instanceof TooManySessionsError) {
@@ -599,6 +679,7 @@ function handleRequest(
       startSse(req, res, session, () => session.viewerSnapshot(), {
         heartbeatMs: sseHeartbeatMs,
         soloSeCambia: true,
+        prepara: creaAlleggeritore() as (dati: unknown) => unknown,
       });
       return;
     }
@@ -616,6 +697,7 @@ function handleRequest(
       startSse(req, res, session, () => session.presenterSnapshot(), {
         isStillAuthorized: () => session.isRegiaToken(token),
         heartbeatMs: sseHeartbeatMs,
+        prepara: creaAlleggeritore() as (dati: unknown) => unknown,
       });
       return;
     }

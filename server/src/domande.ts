@@ -4,6 +4,7 @@
 // anche quelle in attesa e la proposta di slide con le note.
 
 import { randomUUID } from 'node:crypto';
+import type { Marchio } from '../../client/src/brand/marchio.ts';
 import type { LlmProvider } from '../../copione/src/provider.ts';
 import {
   PropostaNonVerificataError,
@@ -98,6 +99,7 @@ export interface DomandeLiveParams {
   provider?: LlmProvider;
   /** Tempo massimo per una proposta, tutto compreso. */
   timeoutMs?: number;
+  marchio?: Marchio;
 }
 
 /** Preparazioni in corso in tutto il processo: un tetto ai comandi esterni avviati insieme. */
@@ -287,6 +289,7 @@ export class DomandeLive {
       provider,
       signal: p.controller.signal,
       precedente,
+      marchio: this.params.marchio,
       onFase: (fase) => {
         if (p.stato !== 'in-corso' || p.fase === fase) return;
         p.fase = fase;

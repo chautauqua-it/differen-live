@@ -3,14 +3,18 @@
 // espone via SSE (spettatori/regia) e POST (comandi, voto): vedi README
 // "Canale Live" per la scelta SSE+POST al posto di WebSocket.
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { LlmProvider } from '../../copione/src/provider.ts';
 import { fontiDichiarate, slideHype, type Materiale } from '../../copione/src/domandaSlide.ts';
 import { createEmptyPresentation } from '../../client/src/schema/types.ts';
 import { exportHype } from '../../client/src/hype/hype.ts';
 import { DomandeLive, type DomandePubblico, type DomandeRelatore } from './domande.ts';
-import type { ParsedSlide } from './presentationContent.ts';
+import type { Marchio } from '../../client/src/brand/marchio.ts';
+import { logoPerFondo } from '../../client/src/brand/marchio.ts';
+import { coloriEffettivi, type Colori } from '../../client/src/viewer/temi.ts';
+import type { Layout, VistaSlide } from '../../client/src/viewer/vista.ts';
+import { vistaDaTesto, type ParsedSlide } from './presentationContent.ts';
 import {
   DEFAULT_REGIA_TOKEN_TTL_MS,
   MAX_DOMANDA_LENGTH,
@@ -22,10 +26,48 @@ import {
   MAX_VOTERS_PER_POLL,
 } from './security.ts';
 
+export interface VistaPubblica {
+  /** Impronta dell'HTML: chi l'ha già ricevuto lo riusa (vedi `creaAlleggeritore`). */
+  chiave: string;
+  html?: string;
+  layout: Layout;
+  passi: number;
+}
+
+export interface LuogoPubblico {
+  /** Numero della slide, 1-based. */
+  numero: number;
+  titolo: string;
+  x: number;
+  y: number;
+  l: number;
+  visto: boolean;
+}
+
+/** La tela della slide corrente: solo titoli e posizioni, mai il contenuto dei luoghi non ancora aperti. */
+export interface TelaPubblica {
+  id: string;
+  titolo: string;
+  dissolvenza: boolean;
+  chiave: string;
+  sfondo?: string;
+  luoghi: LuogoPubblico[];
+  /** Luogo in cui si trova la camera; null = vista d'insieme. */
+  corrente: number | null;
+}
+
+export interface AspettoPubblico {
+  colori: Colori;
+  caratteri?: Record<'titoli' | 'testo' | 'codice', { famiglia: string; ripieghi: string[]; file?: string }>;
+  logo?: { file: string; posizione: string; quota: number; rispetto: number };
+  piede?: { testo: string; numero: boolean };
+}
+
 export interface LiveSlideView {
   index: number;
   title?: string;
   text: string;
+  vista: VistaPubblica;
   /** Slide nata da una domanda durante il Live. */
   dalVivo?: true;
 }
@@ -43,6 +85,10 @@ export interface ViewerSnapshot {
   currentIndex: number;
   totalSlides: number;
   slide: LiveSlideView;
+  /** Voci già mostrate della slide corrente. */
+  passo: number;
+  aspetto: AspettoPubblico;
+  tela?: TelaPubblica;
   poll?: LivePollSnapshot;
   /** Solo domande approvate. */
   domande: DomandePubblico;
@@ -55,6 +101,8 @@ export interface PresenterSnapshot extends Omit<ViewerSnapshot, 'domande'> {
   filo: number | null;
   /** Slide nate dal vivo mostrate finora (esportabili). */
   slideDalVivo: number;
+  /** La camera è sulla vista d'insieme della tela, aperta dal relatore. */
+  insieme: boolean;
   next: LiveSlideView | null;
   /** Note del relatore della slide corrente; mai esposte al pubblico. */
   notes: string[];
@@ -89,13 +137,64 @@ export interface LiveSessionParams {
   /** Modello per preparare slide dalle domande; se manca, le domande funzionano ma «Prepara slide» no. */
   domandaProvider?: LlmProvider;
   preparazioneTimeoutMs?: number;
+  colori?: Colori;
+  marchio?: Marchio;
 }
 
 /** Slide in sequenza: originale, oppure nata dal vivo. */
 interface SlideInScena extends ParsedSlide {
+  vista: VistaSlide;
+  chiave: string;
+  chiaveSfondo?: string;
   dalVivo?: true;
   /** Già chiusa con «Torna al filo»: avanti/indietro la saltano. */
   chiusa?: boolean;
+}
+
+function impronta(html: string): string {
+  return createHash('sha256').update(html).digest('hex').slice(0, 16);
+}
+
+function inScena(slide: ParsedSlide, indice: number): SlideInScena {
+  const vista = slide.vista ?? vistaDaTesto(slide, indice);
+  return { ...slide, vista, chiave: impronta(vista.html), ...(vista.tela ? { chiaveSfondo: impronta(`${vista.tela.id}|${vista.sfondo ?? ''}`) } : {}) };
+}
+
+function aspettoDi(colori: Colori | undefined, marchio: Marchio | undefined): AspettoPubblico {
+  const base = { colori: colori ?? coloriEffettivi(undefined, undefined, marchio?.colori) };
+  if (!marchio) return base;
+  const logo = logoPerFondo(marchio);
+  const carattere = ({ famiglia, ripieghi, file }: Marchio['caratteri']['testo']) => ({ famiglia, ripieghi, ...(file ? { file } : {}) });
+  return {
+    ...base,
+    caratteri: { titoli: carattere(marchio.caratteri.titoli), testo: carattere(marchio.caratteri.testo), codice: carattere(marchio.caratteri.codice) },
+    ...(logo && marchio.posizioneLogo !== 'nessuna'
+      ? { logo: { file: logo.file, posizione: marchio.posizioneLogo, quota: logo.larghezzaMinima, rispetto: logo.rispetto } }
+      : {}),
+    piede: marchio.piePagina,
+  };
+}
+
+/**
+ * Toglie da uno stato l'HTML che questa connessione ha già ricevuto: senza,
+ * ogni voto rimanderebbe a tutta la sala la slide e la mappa intere.
+ */
+export function creaAlleggeritore(): <T extends ViewerSnapshot>(s: T) => T {
+  const inviati = new Set<string>();
+  const nuovo = (chiave: string): boolean => {
+    if (inviati.has(chiave)) return false;
+    inviati.add(chiave);
+    return true;
+  };
+  const slide = (v: LiveSlideView): LiveSlideView =>
+    nuovo(v.vista.chiave) ? v : { ...v, vista: { ...v.vista, html: undefined } };
+  return (s) => {
+    const out = { ...s, slide: slide(s.slide) };
+    if (s.tela && !nuovo(s.tela.chiave)) out.tela = { ...s.tela, sfondo: undefined };
+    const next = (s as unknown as { next?: LiveSlideView | null }).next;
+    if (next) (out as unknown as { next: LiveSlideView }).next = slide(next);
+    return out;
+  };
 }
 
 /** Ciò che il copione può leggere: testo pubblico e fonti dichiarate, mai le altre note. */
@@ -127,6 +226,11 @@ export class LiveSession extends EventEmitter {
   private readonly maxVotersPerPoll: number;
   private regiaTokenRevoked = false;
   private currentIndex = 0;
+  private passo = 0;
+  private insieme = false;
+  private readonly viste = new Set<SlideInScena>();
+  readonly marchio: Marchio | undefined;
+  private readonly aspetto: AspettoPubblico;
   private poll?: InternalPoll;
 
   constructor(params: LiveSessionParams) {
@@ -135,12 +239,16 @@ export class LiveSession extends EventEmitter {
       throw new Error('una sessione Live richiede almeno una slide');
     }
     this.presentationId = params.presentationId;
-    this.slides = [...params.slides];
+    this.slides = params.slides.map(inScena);
+    this.viste.add(this.slides[0]);
+    this.marchio = params.marchio;
+    this.aspetto = aspettoDi(params.colori, params.marchio);
     this.title = params.title;
     this.domande = new DomandeLive({
       materiale: materialeDa(params.title, params.slides),
       provider: params.domandaProvider,
       timeoutMs: params.preparazioneTimeoutMs,
+      marchio: params.marchio,
       onChange: () => this.emit('change'),
     });
     this.regiaToken = params.regiaToken;
@@ -182,13 +290,53 @@ export class LiveSession extends EventEmitter {
 
   private slideView(index: number): LiveSlideView {
     const slide = this.slides[index];
-    return { index, title: slide.title, text: slide.text, ...(slide.dalVivo ? { dalVivo: true as const } : {}) };
+    const { html, layout, passi } = slide.vista;
+    return {
+      index,
+      title: slide.title,
+      text: slide.text,
+      vista: { chiave: slide.chiave, html, layout, passi },
+      ...(slide.dalVivo ? { dalVivo: true as const } : {}),
+    };
   }
 
-  goTo(index: number): void {
+  /** Dichiarazione della tela a cui appartiene una slide (la mappa stessa o un suo luogo). */
+  private telaDi(slide: SlideInScena): SlideInScena | undefined {
+    const id = slide.vista.tela?.id ?? slide.vista.luogo?.tela;
+    return id === undefined ? undefined : this.slides.find((s) => s.vista.tela?.id === id);
+  }
+
+  private luoghiDi(tela: SlideInScena): SlideInScena[] {
+    return this.slides.filter((s) => s.vista.luogo?.tela === tela.vista.tela?.id);
+  }
+
+  private telaPubblica(): TelaPubblica | undefined {
+    const corrente = this.slides[this.currentIndex];
+    const tela = this.telaDi(corrente);
+    if (!tela?.vista.tela) return undefined;
+    return {
+      id: tela.vista.tela.id,
+      titolo: tela.title ?? '',
+      dissolvenza: tela.vista.tela.dissolvenza,
+      chiave: tela.chiaveSfondo ?? '',
+      sfondo: tela.vista.tela.sfondo ? (tela.vista.sfondo ?? '') : '',
+      luoghi: this.luoghiDi(tela).map((s) => {
+        const { x, y, l } = s.vista.luogo!;
+        return { numero: this.slides.indexOf(s) + 1, titolo: s.title ?? '', x, y, l, visto: this.viste.has(s) };
+      }),
+      corrente: corrente === tela || this.insieme ? null : this.currentIndex + 1,
+    };
+  }
+
+  /** `daFondo`: si arriva tornando indietro, quindi le voci sono già tutte aperte. */
+  goTo(index: number, daFondo = false): void {
     this.currentIndex = this.clampIndex(index);
+    const slide = this.slides[this.currentIndex];
+    this.passo = daFondo ? slide.vista.passi : 0;
+    this.insieme = false;
+    this.viste.add(slide);
     // Tornati su una slide della presentazione, il filo è già ripreso.
-    if (!this.slides[this.currentIndex].dalVivo) this.filo = null;
+    if (!slide.dalVivo) this.filo = null;
     this.emit('change');
   }
 
@@ -201,11 +349,64 @@ export class LiveSession extends EventEmitter {
   }
 
   next(): void {
-    this.goTo(this.vicina(1) ?? this.currentIndex);
+    if (!this.insieme && this.passo < this.slides[this.currentIndex].vista.passi) {
+      this.passo += 1;
+      this.emit('change');
+      return;
+    }
+    const i = this.vicina(1);
+    if (i !== null) this.goTo(i);
+    else this.emit('change');
   }
 
   prev(): void {
-    this.goTo(this.vicina(-1) ?? this.currentIndex);
+    if (this.insieme) {
+      this.mostraInsieme(false);
+      return;
+    }
+    if (this.passo > 0) {
+      this.passo -= 1;
+      this.emit('change');
+      return;
+    }
+    const i = this.vicina(-1);
+    if (i !== null) this.goTo(i, true);
+    else this.emit('change');
+  }
+
+  /** Apre o chiude la vista d'insieme della tela, senza cambiare slide. */
+  mostraInsieme(attiva: boolean): CommandResult {
+    const corrente = this.slides[this.currentIndex];
+    if (!corrente.vista.luogo || !this.telaDi(corrente)) {
+      return { ok: false, message: 'la slide corrente non è un luogo di una tela' };
+    }
+    this.insieme = attiva;
+    this.emit('change');
+    return { ok: true };
+  }
+
+  /** Entra in un luogo della tela corrente; se è una deviazione, «Torna al filo» riporta da dove si è partiti. */
+  vaiALuogo(numero: number): CommandResult {
+    const partenza = this.slides[this.currentIndex];
+    const tela = this.telaDi(partenza);
+    const meta = this.slides[numero - 1];
+    if (!tela || !meta || !this.luoghiDi(tela).includes(meta)) {
+      return { ok: false, message: 'questo luogo non è sulla tela corrente' };
+    }
+    const seguente = this.vicina(1);
+    const filo = this.filo ?? partenza;
+    this.goTo(numero - 1);
+    // Il luogo successivo è il percorso normale, non una deviazione.
+    if (meta !== filo && numero - 1 !== seguente) {
+      this.filo = filo;
+      this.emit('change');
+    }
+    return { ok: true };
+  }
+
+  /** Il pubblico può chiedere solo i media delle slide già mostrate; la regia tutti quelli citati. */
+  puoVedereMedia(nome: string, regia: boolean): boolean {
+    return this.slides.some((s) => (regia || this.viste.has(s)) && s.vista.media.includes(nome));
   }
 
   /** «Mostra»: inserisce la proposta subito dopo la slide corrente e ci va. Unico punto in cui una proposta diventa pubblica. */
@@ -222,10 +423,7 @@ export class LiveSession extends EventEmitter {
       : corrente;
     const index = this.currentIndex + 1;
     const nuova: SlideInScena = {
-      index,
-      title: proposta.titolo,
-      text: proposta.testo,
-      notes: proposta.note ? [proposta.note] : [],
+      ...inScena({ index, title: proposta.titolo, text: proposta.testo, notes: proposta.note ? [proposta.note] : [] }, index),
       dalVivo: true,
     };
     this.slides.splice(index, 0, nuova);
@@ -238,6 +436,7 @@ export class LiveSession extends EventEmitter {
 
   /** Torna alla slide da cui si era partiti; da lì «Avanti» prosegue la presentazione. */
   tornaAlFilo(): CommandResult {
+    if (this.insieme && !this.filo) return this.mostraInsieme(false);
     const index = this.filo ? this.slides.indexOf(this.filo) : -1;
     if (index === -1) return { ok: false, message: 'sei già nel filo della presentazione' };
     for (const s of this.nate) s.chiusa = true;
@@ -304,11 +503,15 @@ export class LiveSession extends EventEmitter {
   }
 
   viewerSnapshot(): ViewerSnapshot {
+    const tela = this.telaPubblica();
     return {
       presentationId: this.presentationId,
       currentIndex: this.currentIndex,
       totalSlides: this.slides.length,
       slide: this.slideView(this.currentIndex),
+      passo: this.passo,
+      aspetto: this.aspetto,
+      ...(tela ? { tela } : {}),
       poll: this.pollSnapshot(),
       domande: this.domande.vistaPubblico(),
     };
@@ -319,7 +522,8 @@ export class LiveSession extends EventEmitter {
     return {
       ...this.viewerSnapshot(),
       domande: this.domande.vistaRelatore(now),
-      filo: this.filo ? this.slides.indexOf(this.filo) + 1 : null,
+      filo: this.filo ? this.slides.indexOf(this.filo) + 1 : this.insieme ? this.currentIndex + 1 : null,
+      insieme: this.insieme,
       slideDalVivo: this.nate.length,
       next: successiva === null ? null : this.slideView(successiva),
       notes: [...this.slides[this.currentIndex].notes],
@@ -385,12 +589,14 @@ export interface LiveCommand {
     | 'slide-annulla'
     | 'slide-scarta'
     | 'slide-mostra'
+    | 'vista-insieme'
+    | 'vai-a-luogo'
     | 'torna-al-filo';
-  /** Per 'vai-a-slide': numero di slide 1-based (come lo direbbe un umano). */
+  /** Per 'vai-a-slide' e 'vai-a-luogo': numero di slide 1-based (come lo direbbe un umano). */
   numero?: number;
   /** Per 'domanda-approva', 'domanda-scarta', 'slide-prepara' (domanda) e 'slide-mostra' (proposta). */
   id?: string;
-  /** Per 'domande-aperte' e 'domande-moderazione'. */
+  /** Per 'domande-aperte', 'domande-moderazione' e 'vista-insieme'. */
   attiva?: boolean;
   /** Per 'apri-sondaggio' e 'domanda-aggiungi'. */
   domanda?: string;
@@ -469,6 +675,12 @@ export function applyLiveCommand(session: LiveSession, command: LiveCommand): Co
       return session.domande.scartaProposta();
     case 'slide-mostra':
       return session.mostraProposta(command.id);
+    case 'vista-insieme':
+      if (typeof command.attiva !== 'boolean') return { ok: false, message: 'manca "attiva" (vero o falso)' };
+      return session.mostraInsieme(command.attiva);
+    case 'vai-a-luogo':
+      if (!Number.isInteger(command.numero)) return { ok: false, message: 'numero di slide mancante o non valido' };
+      return session.vaiALuogo(command.numero as number);
     case 'torna-al-filo':
       return session.tornaAlFilo();
     default: {
