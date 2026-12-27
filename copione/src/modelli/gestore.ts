@@ -386,6 +386,15 @@ export class GestoreModelli {
     }
   }
 
+  /** Dove possono andare i testi di un compito, riserva compresa: per dirlo a chi li scrive. */
+  destinazioni(compito: Compito): Destinazione[] {
+    const conf = this.archivio.leggi();
+    const scelto = conf.compiti[compito] ?? this.predefinito(conf);
+    if (!scelto) return [];
+    const riserva = conf.riserva !== null && conf.riserva !== scelto && this.riservaAmmessa(scelto, conf) ? [conf.riserva] : [];
+    return [scelto, ...riserva].map((id) => this.destinazione(id, conf));
+  }
+
   fornitore(compito: Compito, presentazione: string): LlmProvider {
     return {
       name: `modelli:${compito}`,

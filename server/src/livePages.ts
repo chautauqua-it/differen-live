@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 
 import { escapeHtml } from '../../client/src/renderer/render.ts';
 import type { MazzoPubblico } from './live.ts';
+import type { InformativaContinua } from './continuaApi.ts';
 import { MAX_DOMANDA_LENGTH } from './security.ts';
 
 /** Incorpora JSON in uno <script type="application/json"> in sicurezza (niente chiusura prematura del tag). */
@@ -1029,63 +1030,63 @@ export function getLeggiCss(): string {
   .dl-continua-sistema { color: var(--muted); font-size: 0.8rem; margin: 0 0 0.6rem; }
   .dl-continua form { display: flex; gap: 0.5rem; }
   .dl-continua textarea { flex: 1; min-height: 3.2rem; padding: 0.6rem; border-radius: 0.5rem; border: 1px solid var(--muted); background: var(--bg); color: var(--fg); font: inherit; resize: vertical; }
-  .dl-continua button { min-height: 2.8rem; padding: 0 1rem; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--su-accent); font-weight: 600; }
+  .dl-continua button { min-height: 2.8rem; padding: 0 1rem; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--bg); font-weight: 600; }
+  .dl-continua button:disabled { opacity: 0.5; }
+  .dl-continua a { color: var(--accent); }
+  #dl-continua-dati { margin: 0.5rem 0 0; }
   .dl-continua-messaggio { min-height: 1.2em; color: var(--muted); font-size: 0.9rem; margin: 0.4rem 0 0; }
   #dl-continua-elenco { list-style: none; margin: 0.8rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
   #dl-continua-elenco li { background: var(--bg); border-radius: 0.5rem; padding: 0.6rem 0.8rem; }
   .dl-continua-domanda { font-weight: 600; }
+  .dl-continua-domanda, .dl-continua-risposta { overflow-wrap: anywhere; }
   .dl-continua-risposta { white-space: pre-line; margin-top: 0.3rem; }
-  .dl-continua-azioni { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+  .dl-continua-chi { color: var(--muted); font-size: 0.8rem; margin-top: 0.5rem; }
+  .dl-continua-persona { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
+  .dl-continua-azioni { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
   .dl-continua-azioni button { min-height: 2.4rem; padding: 0 0.8rem; border-radius: 0.4rem; border: 1px solid var(--muted); background: transparent; color: var(--fg); font-size: 0.9rem; }
 `;
 }
 
-export interface ContinuaPagina {
-  disponibile: boolean;
-}
-
-interface TestiContinua {
-  titolo: string;
-  placeholder: string;
-  invia: string;
-  nessuna: string;
-  girare: string;
-  annulla: string;
-  sistema: string;
-  inAttesa: string;
-  girataNota: string;
-}
-
-const TESTI_CONTINUA: Record<'it' | 'en', TestiContinua> = {
+const TESTI_LETTURA = {
   it: {
-    titolo: 'Hai una domanda?',
-    placeholder: 'Scrivi la tua domanda',
-    invia: 'Invia',
-    nessuna: 'Nessuna domanda ancora.',
-    girare: 'Gira a chi presenta',
-    annulla: 'Annulla',
+    titolo: 'Hai una domanda?', placeholder: 'Scrivi la tua domanda', invia: 'Chiedi', girare: 'Gira a chi presenta', girareAncora: 'Non basta? Chiedi a chi presenta', annulla: 'Annulla',
     sistema: 'Risponde un sistema automatico, solo con i contenuti approvati di questa presentazione.',
-    inAttesa: 'Sto cercando la risposta…',
-    girataNota: 'Girata a chi presenta: ti risponderà qui.',
+    girareNota: 'Chi presenta riceverà questa domanda, così com’è scritta, e saprà che viene dal tuo link.',
+    inAttesa: 'Sto cercando la risposta…', girata: 'Inviata a chi presenta: la risposta arriverà qui, su questo link.',
+    daSistema: 'Risposta automatica', daPersona: 'Risposta di una persona', daApprovata: 'Risposta automatica, da un testo scritto da una persona', daSlide: 'Dalla slide:', dallaSlide: 'Vai alla slide',
+    chiuse: 'Le domande sono chiuse. Qui restano le tue.',
+    errore: 'Non è stato possibile rispondere ora. Riprova, oppure gira la domanda a chi presenta.',
+    errori: { troppe: 'Troppe domande in poco tempo: riprova tra un minuto.', massimo: 'Hai raggiunto il numero massimo di domande per questo link.', attendi: 'Aspetta la risposta alla domanda precedente.', occupato: 'Il servizio è molto usato in questo momento: riprova tra poco.', chiuse: 'Le domande sono state chiuse.', rete: 'Collegamento assente: la domanda è ancora qui, riprova.', altro: 'Non riuscito: riprova.' },
+    prima: 'Slide precedente', dopo: 'Slide successiva', insieme: 'Vista d’insieme', rientra: 'Rientra', pdf: 'Scarica PDF', di: 'di', comandi: 'Comandi', domande: 'Domande',
   },
   en: {
-    titolo: 'Have a question?',
-    placeholder: 'Write your question',
-    invia: 'Send',
-    nessuna: 'No questions yet.',
-    girare: 'Send to the presenter',
-    annulla: 'Cancel',
+    titolo: 'Have a question?', placeholder: 'Write your question', invia: 'Ask', girare: 'Send to the presenter', girareAncora: 'Not enough? Ask the presenter', annulla: 'Cancel',
     sistema: "An automated system answers, using only this presentation's approved content.",
-    inAttesa: 'Looking for the answer…',
-    girataNota: "Sent to the presenter: you'll see the answer here.",
+    girareNota: 'The presenter will receive this question as written, and will know it comes from your link.',
+    inAttesa: 'Looking for the answer…', girata: 'Sent to the presenter: the answer will appear here, on this link.',
+    daSistema: 'Automated answer', daPersona: 'Answer from a person', daApprovata: 'Automated answer, from a text written by a person', daSlide: 'From the slide:', dallaSlide: 'Go to the slide',
+    chiuse: 'Questions are closed. Yours are still here.',
+    errore: "We couldn't answer just now. Try again, or send the question to the presenter.",
+    errori: { troppe: 'Too many questions in a short time: try again in a minute.', massimo: 'You have reached the maximum number of questions for this link.', attendi: 'Please wait for the answer to your previous question.', occupato: 'The service is very busy right now: try again shortly.', chiuse: 'Questions have been closed.', rete: 'No connection: your question is still here, try again.', altro: "That didn't work: please try again." },
+    prima: 'Previous slide', dopo: 'Next slide', insieme: 'Overview', rientra: 'Back', pdf: 'Download PDF', di: 'of', comandi: 'Controls', domande: 'Questions',
   },
 };
 
-export function renderLetturaPage(mazzo: MazzoPubblico, opzioni: { continua?: ContinuaPagina; lingua?: 'it' | 'en' } = {}): string {
-  const continua = opzioni.continua ?? { disponibile: false };
+/** Che cosa si conserva, chi lo vede, dove va: detto prima di scrivere. */
+function notaDati(c: InformativaContinua, lingua: 'it' | 'en'): string {
+  const chi = c.fornitori.join(', ');
+  if (lingua === 'en') {
+    return `The presenter can see your questions and the answers. They are deleted after ${c.giorni} days.${chi ? ` To find an answer, your question is also sent to ${chi}.` : c.destinazioneIgnota ? ' To find an answer, your question may be sent to an external service.' : ''} Please don't include personal details.`;
+  }
+  return `Chi presenta vede le tue domande e le risposte. Si cancellano dopo ${c.giorni} giorni.${chi ? ` Per cercare la risposta, la domanda va anche a ${chi}.` : c.destinazioneIgnota ? ' Per cercare la risposta, la domanda può andare a un servizio esterno.' : ''} Non scrivere dati personali.`;
+}
+
+export function renderLetturaPage(mazzo: MazzoPubblico, opzioni: { continua?: InformativaContinua; lingua?: 'it' | 'en' } = {}): string {
+  const { continua } = opzioni;
   const lingua = opzioni.lingua ?? 'it';
+  const T = TESTI_LETTURA[lingua];
   return `<!DOCTYPE html>
-<html lang="it">
+<html lang="${lingua}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1097,24 +1098,25 @@ export function renderLetturaPage(mazzo: MazzoPubblico, opzioni: { continua?: Co
 <main class="dl-leggi-palco" id="dl-palco" hidden></main>
 <div class="dl-leggi-mappa" id="dl-mappa" hidden></div>
 <div class="dl-lettura dl-leggi-testo" id="dl-lettura" hidden></div>
-<section class="dl-continua" id="dl-continua" hidden aria-label="Domande">
-  <h1 id="dl-continua-titolo"></h1>
-  <p class="dl-continua-sistema" id="dl-continua-sistema"></p>
+${continua?.mostra ? `<section class="dl-continua" id="dl-continua" aria-labelledby="dl-continua-titolo">
+  <h1 id="dl-continua-titolo">${escapeHtml(continua.disponibile ? T.titolo : T.domande)}</h1>
+${continua.disponibile ? `  <p class="dl-continua-sistema">${escapeHtml(T.sistema)}</p>
   <form id="dl-continua-form">
-    <textarea id="dl-continua-testo" maxlength="300"></textarea>
-    <button type="submit" id="dl-continua-invia"></button>
+    <textarea id="dl-continua-testo" maxlength="300" aria-labelledby="dl-continua-titolo" aria-describedby="dl-continua-dati" placeholder="${escapeHtml(T.placeholder)}"></textarea>
+    <button type="submit" id="dl-continua-invia">${escapeHtml(T.invia)}</button>
   </form>
+  <p class="dl-continua-sistema" id="dl-continua-dati">${escapeHtml(notaDati(continua, lingua))}</p>` : `  <p class="dl-continua-sistema">${escapeHtml(T.chiuse)}</p>`}
   <p class="dl-continua-messaggio" id="dl-continua-messaggio" role="status" aria-live="polite"></p>
   <ul id="dl-continua-elenco"></ul>
 </section>
-<nav class="dl-barra-comandi" aria-label="Comandi">
-  <button id="dl-prima" aria-label="Slide precedente">⟵</button>
-  <button id="dl-dopo" aria-label="Slide successiva">⟶</button>
+` : ''}<nav class="dl-barra-comandi" aria-label="${escapeHtml(T.comandi)}">
+  <button id="dl-prima" aria-label="${escapeHtml(T.prima)}">⟵</button>
+  <button id="dl-dopo" aria-label="${escapeHtml(T.dopo)}">⟶</button>
   <span id="dl-numero" role="status"></span>
-  <button id="dl-insieme" hidden>Vista d’insieme</button>
-  <a id="dl-pdf">Scarica PDF</a>
+  <button id="dl-insieme" hidden>${escapeHtml(T.insieme)}</button>
+  <a id="dl-pdf">${escapeHtml(T.pdf)}</a>
 </nav>
-<script type="application/json" id="dl-config">${embedJson({ ...mazzo, lingua, continua, continuaTesti: TESTI_CONTINUA[lingua] })}</script>
+<script type="application/json" id="dl-config">${embedJson({ ...mazzo, lingua, continua: { disponibile: continua?.disponibile ?? false }, testi: T })}</script>
 <script src="/live/assets/palco.js"></script>
 <script src="/live/assets/leggi.js"></script>
 </body>

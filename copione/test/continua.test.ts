@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { GenerateOptions, LlmProvider } from '../src/provider.ts';
-import { materialeApprovatoDa, normalizzaDomandaPerConfronto, rispondiDomandaContinua } from '../src/continua.ts';
+import { materialeApprovatoDa, normalizzaDomandaPerConfronto, rispondiDomandaContinua, testoVisibile } from '../src/continua.ts';
 import type { Materiale } from '../src/domandaSlide.ts';
 
 const MATERIALE: Materiale = {
@@ -135,15 +135,45 @@ test('normalizzaDomandaPerConfronto: stessa domanda scritta diversamente combaci
   assert.notEqual(normalizzaDomandaPerConfronto('Quanti libri avete?'), normalizzaDomandaPerConfronto('Quanti posti studio avete?'));
 });
 
-test('materiale troppo grande: "assente" deterministico, nessuna chiamata al modello', async () => {
+test('materiale troppo grande: serve una persona, senza dire che la risposta non c\'è; nessuna chiamata al modello', async () => {
   const enorme: Materiale = { titolo: 'x', slide: Array.from({ length: 5000 }, (_, i) => ({ numero: i + 1, titolo: 'x'.repeat(20), testo: 'y'.repeat(20), fonti: [] })) };
   const provider = new Copione([BUONA]);
   const r = await rispondiDomandaContinua({ domanda: 'x', materiale: enorme, lingua: 'it', provider });
-  assert.equal(r.esito, 'assente');
+  assert.equal(r.esito, 'persona');
   assert.equal(provider.chiamate.length, 0);
 });
 
 test('un guasto vero del provider propaga (non diventa "non lo so" in silenzio)', async () => {
   const rotto: LlmProvider = { name: 'rotto', generate: async () => { throw new Error('rete assente'); } };
   await assert.rejects(rispondi(rotto), /rete assente|generazione JSON fallita/);
+});
+
+test('risposta parziale: la parte coperta si dà, il resto lo dichiara il codice; il Verificatore lo sa', async () => {
+  const provider = new Copione([{ esito: 'parziale', risposta: 'Aperta dalle 9:00 alle 19:00.', citazioni: [{ slide: 1, testo: 'Aperta dalle 9:00 alle 19:00.' }] }]);
+  const r = await rispondi(provider, 'A che ora aprite e quanto costa il parcheggio?');
+  assert.equal(r.esito, 'parziale');
+  assert.match(r.testo, /^Aperta dalle 9:00 alle 19:00\.\nIl resto della domanda non è nei contenuti approvati/);
+  assert.equal(r.slideTitolo, 'Orari');
+  assert.match(provider.chiamate[1].prompt, /"parziale":true/);
+});
+
+test('una risposta parziale passa dagli stessi controlli', async () => {
+  const falsa = { esito: 'parziale', risposta: 'Aperta fino alle 23:00.', citazioni: [{ slide: 1, testo: 'Aperta dalle 9:00 alle 19:00.' }] };
+  assert.equal((await rispondi(new Copione([falsa, falsa]))).esito, 'assente');
+});
+
+test('risposte di una persona nel materiale: citabili, mai presentate come una slide', async () => {
+  const materiale = materialeApprovatoDa('T', [{ title: 'Orari', text: 'Aperta tutti i giorni.', notes: [] }], [{ domanda: 'C\'è un parcheggio?', testo: 'Sì, in piazza, con 30 posti.' }]);
+  const { numero } = materiale.slide[1];
+  const provider = new Copione([{ esito: 'presente', risposta: 'Sì, 30 posti in piazza.', citazioni: [{ slide: numero, testo: 'Sì, in piazza, con 30 posti.' }] }]);
+  const r = await rispondiDomandaContinua({ domanda: 'Dove lascio l\'auto?', materiale, lingua: 'it', provider });
+  assert.equal(r.approvataDaPersona, true);
+  assert.equal(r.slideCitata, undefined);
+});
+
+test('testoVisibile: didascalie dei widget ed etichette dei disegni, senza markup', () => {
+  assert.deepEqual(
+    testoVisibile('<figure><svg><text x="1">Ponte &amp; <tspan>mulino</tspan></text></svg><figcaption>Valori in visite nel 2026 · Fonte: varchi</figcaption></figure>'),
+    ['Ponte & mulino', 'Valori in visite nel 2026 · Fonte: varchi'],
+  );
 });

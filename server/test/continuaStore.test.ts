@@ -294,3 +294,42 @@ test("un write lento non blocca una lettura concorrente su un'altra presentazion
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('servizio fermato a metà: la domanda non resta «in elaborazione» per sempre', async () => {
+  const dir = dirDiProva();
+  try {
+    const store = new ContinuaStore(dir);
+    await store.aggiungiDomanda('p1', 'd', 'interrotta');
+    assert.equal(store.leggi('p1').domande[0].stato, 'in-elaborazione');
+    assert.equal(store.leggi('p1', Date.now() + 6 * 60_000).domande[0].stato, 'errore');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pulisciTutto: scadono anche le domande delle presentazioni che nessuno apre più', async () => {
+  const dir = dirDiProva();
+  try {
+    const store = new ContinuaStore(dir);
+    await store.aggiungiDomanda('dimenticata', 'd', 'da cancellare');
+    store.pulisciTutto(Date.now() + 91 * 24 * 60 * 60_000);
+    assert.doesNotMatch(readFileSync(join(dir, 'continua', 'dimenticata.json'), 'utf8'), /da cancellare/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('una risposta automatica tardiva non cancella quella già data da una persona', async () => {
+  const dir = dirDiProva();
+  try {
+    const store = new ContinuaStore(dir);
+    const { domanda } = await store.aggiungiDomanda('p1', 'd', 'x');
+    await store.rispondiPersona('p1', domanda.id, 'risposta umana');
+    await store.impostaRispostaAutomatica('p1', domanda.id, { esito: 'assente', testo: 'tardi', quando: '' });
+    const d = store.leggi('p1').domande[0];
+    assert.equal(d.stato, 'risposta-persona');
+    assert.equal(d.rispostaAutomatica, undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

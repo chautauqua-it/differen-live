@@ -144,9 +144,12 @@ comunque contenuto non destinato ai log).
   scadenza e revoca a ogni chiamata). Lato chi presenta,
   `/continua/<id>` e `/continua/api/*` dietro chiave di amministrazione,
   stesso schema cookie+CSRF di `/versioni` e `/impostazioni`.
-- **Contenuti approvati**: testo pubblico delle slide (stesso
-  `ParsedSlide.text`, mai le note tranne le righe «Fonte: …» dichiarate)
-  più le risposte che una persona ha scritto o approvato per il riuso.
+- **Contenuti approvati**: testo visibile delle slide, comprese didascalie
+  dei widget ed etichette dei disegni (mai le note tranne le righe «Fonte: …» dichiarate)
+  più le risposte che una persona ha approvato per il riuso, che vanno al
+  modello insieme alle slide. Chi presenta li legge prima di approvare, e
+  l'approvazione vale solo per l'impronta che ha letto (409 se il file è
+  cambiato nel frattempo).
   L'approvazione salva solo un'impronta sha256 del file (riuso di
   `improntaOriginale`, come le versioni), mai una copia del testo: se il
   file cambia dopo, l'impronta non corrisponde più e le risposte
@@ -154,8 +157,11 @@ comunque contenuto non destinato ai log).
   girare a una persona.
 - **Isolamento**: ogni domanda/risposta è legata al `recipientId` del
   link; un destinatario non vede mai le domande di un altro. Le risposte
-  approvate per il riuso si condividono fra domande simili (confronto
-  testuale normalizzato) ma non portano mai il nome di chi ha chiesto.
+  approvate per il riuso si condividono: chi presenta riscrive domanda e
+  risposta, e si conserva solo il testo riscritto, mai quello di chi ha
+  chiesto. Non scadono: si tolgono dal pannello.
+- **Altri siti**: le scritture dal link personale vogliono JSON e la stessa
+  origine, come quelle del pannello.
 - **Prompt injection**: stessa disciplina di «Domande del pubblico e
   modello» sotto, applicata alla domanda post-incontro
   (`copione/src/continua.ts`): citazione letterale obbligatoria (stessi
@@ -167,10 +173,12 @@ comunque contenuto non destinato ai log).
   destinatario, nemmeno dopo due stesure.
 - **DoS/abuso**: lunghezza della domanda, domande in attesa e totali per
   link, chiamate al modello in corso nell'intero processo, tempo
-  massimo con annullamento alla disconnessione, limite di frequenza per
+  massimo, annullamento chiesto dal destinatario (chi chiude la pagina
+  ritrova la risposta al ritorno), limite di frequenza per
   IP e per link (`server/src/continuaApi.ts`).
 - **Conservazione**: giorni configurabili (default 90) con cancellazione
-  reale (il file viene riscritto senza la riga, non solo nascosta);
+  reale (il file viene riscritto senza la riga, non solo nascosta), anche
+  per le presentazioni che nessuno apre più: all'avvio e ogni 6 ore;
   eliminazione per singola domanda, per destinatario o per l'intera
   presentazione, disponibili dal pannello.
 - **Punto di aggancio per un connettore futuro**: `onDomandaGirata` in
@@ -439,10 +447,8 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
     sicurezza indipendente oltre ai test automatici e a una prova con un
     modello reale (27/12/2026): risposte corrette e nessuna nota uscita
     nelle domande provate, ma il campione è qualitativo, non statistico.
-    Il sistema decide «presente» o «assente» per l'INTERA risposta: non
-    sa rispondere solo alla parte coperta di una domanda con più parti,
-    quindi può scartare anche un dato letteralmente presente se il resto
-    della domanda non lo è (osservato una volta su 16 prove).
+    Il codice controlla citazioni, numeri e link; che la frase dica il vero
+    su ciò che cita lo giudica un secondo passaggio del modello.
 15. Sala di prova: nessuna revisione di sicurezza indipendente oltre i test
     automatici e una prova con un modello reale (27/12/2026, risposte e
     citazioni coerenti, nessuna nota riservata uscita). Con un fornitore

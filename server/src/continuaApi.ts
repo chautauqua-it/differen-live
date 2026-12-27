@@ -17,6 +17,8 @@ import {
   materialeApprovatoDa,
   normalizzaDomandaPerConfronto,
   rispondiDomandaContinua,
+  servePersona,
+  testoVisibile,
   type RispostaContinua,
 } from '../../copione/src/continua.ts';
 import { linguaDi, improntaOriginale, type Lingua } from '../../copione/src/versioni.ts';
@@ -24,7 +26,6 @@ import type { GestoreModelli } from '../../copione/src/modelli/gestore.ts';
 import type { LlmProvider } from '../../copione/src/provider.ts';
 import { loadParsedPresentation, type PresentationSource } from './presentationContent.ts';
 import {
-  CONSERVAZIONE_GIORNI_PREDEFINITA,
   ContinuaStore,
   type ContinuaDomanda,
   type ContinuaSessione,
@@ -36,10 +37,12 @@ import { NON_HTML_CSP, RateLimiter, clientIpFrom, readJsonBodyLimited, safeEqual
 // --- Limiti (default testabili, mai valori impliciti sparsi nel codice) --
 
 export const MAX_DOMANDA_CONTINUA_LUNGHEZZA = 300;
-export const MAX_DOMANDE_IN_ELABORAZIONE_PER_LINK = 3;
+export const MAX_DOMANDE_IN_ELABORAZIONE_PER_LINK = 2;
 export const MAX_DOMANDE_TOTALI_PER_LINK = 30;
 export const MAX_ELABORAZIONI_CONTINUA_INSIEME = 4; // nell'intero processo: un link non esaurisce il servizio per gli altri
-export const DEFAULT_CONTINUA_TIMEOUT_MS = 45_000; // adatto a due stesure (Autore + Verificatore, x2)
+export const DEFAULT_CONTINUA_TIMEOUT_MS = 90_000; // due stesure con un modello lento: quattro chiamate
+const MAX_RISPOSTA_PERSONA = 2000;
+const PULIZIA_OGNI_MS = 6 * 60 * 60 * 1000;
 const PER_IP_LIMIT = { max: 30, windowMs: 60_000 };
 const PER_LINK_LIMIT = { max: 12, windowMs: 60_000 };
 
@@ -79,10 +82,11 @@ function caricaAllineamento(deps: ContinuaDeps, presentationId: string): Allinea
   return { parsed, markdown, impronta: improntaOriginale(markdown), lingua };
 }
 
-function materialeDiSessione(a: Allineamento) {
+function materialeDiSessione(a: Allineamento, sessione?: ContinuaSessione) {
   return materialeApprovatoDa(
     a.parsed!.title,
-    a.parsed!.slides.map((s) => ({ title: s.title, text: s.text, notes: s.notes })),
+    a.parsed!.slides.map((s) => ({ title: s.title, text: s.text, notes: s.notes, visibile: s.vista ? testoVisibile(s.vista.html) : [] })),
+    sessione?.riusabili.map((r) => ({ domanda: r.domandaEsempio, testo: r.testo })),
   );
 }
 
@@ -108,7 +112,6 @@ function vistaDomandaDestinatario(d: ContinuaDomanda) {
     ...(d.rispostaAutomatica ? { rispostaAutomatica: d.rispostaAutomatica } : {}),
     ...(d.rispostaPersona ? { rispostaPersona: d.rispostaPersona } : {}),
     ...(d.girata ? { girata: true } : {}),
-    ...(d.stato === 'errore' ? { erroreTesto: d.erroreTesto ?? 'non è stato possibile rispondere' } : {}),
   };
 }
 
@@ -118,9 +121,22 @@ let elaborazioniInCorso = 0;
 
 // --- Lato destinatario (sul link personale) --------------------------------
 
+export interface InformativaContinua {
+  disponibile: boolean;
+  /** Vero anche a domande chiuse, se questo destinatario ha già domande da rileggere. */
+  mostra: boolean;
+  giorni: number;
+  /** Fornitori esterni che possono ricevere la domanda; vuoto se resta in casa o se non c'è un modello. */
+  fornitori: string[];
+  /** Il comando esterno decide da solo dove mandare i testi. */
+  destinazioneIgnota: boolean;
+}
+
 export interface ContinuaPubblico {
   creaDomanda(presentationId: string, recipientId: string, testoGrezzo: unknown, req: IncomingMessage): Promise<{ status: number; body: unknown }>;
   lista(presentationId: string, recipientId: string): { status: number; body: unknown };
+  /** Ciò che la pagina di lettura deve sapere e dire: se si può chiedere, per quanto si conserva, dove va la domanda. */
+  informativa(presentationId: string, recipientId: string): InformativaContinua;
   gira(presentationId: string, recipientId: string, domandaId: string): Promise<{ status: number; body: unknown }>;
   annulla(presentationId: string, recipientId: string, domandaId: string): Promise<{ status: number; body: unknown }>;
 }
@@ -129,6 +145,20 @@ export function creaContinuaPubblico(deps: ContinuaDeps): ContinuaPubblico {
   const perIp = new RateLimiter(PER_IP_LIMIT.max, PER_IP_LIMIT.windowMs);
   const perLink = new RateLimiter(PER_LINK_LIMIT.max, PER_LINK_LIMIT.windowMs);
 
+  const inCorso = new Map<string, AbortController>();
+  const no = (status: number, codice: string, message: string) => ({ status, body: { ok: false, codice, message } });
+  const chiusa = () => no(403, 'chiuse', 'le domande non sono attive per questa presentazione');
+
+  const pulisci = () => {
+    try {
+      deps.store.pulisciTutto();
+    } catch (err) {
+      console.error('[differen-live] pulizia delle domande non riuscita:', (err as NodeJS.ErrnoException).code ?? 'errore');
+    }
+  };
+  pulisci();
+  setInterval(pulisci, PULIZIA_OGNI_MS).unref();
+
   return {
     lista(presentationId, recipientId) {
       const sessione = deps.store.leggi(presentationId);
@@ -136,114 +166,99 @@ export function creaContinuaPubblico(deps: ContinuaDeps): ContinuaPubblico {
       return { status: 200, body: { ok: true, disponibile: sessione.abilitata && !sessione.chiusa, domande } };
     },
 
-    async creaDomanda(presentationId, recipientId, testoGrezzo, req) {
-      const ip = clientIpFrom(req);
-      if (!perIp.check(ip).allowed) return { status: 429, body: { ok: false, message: 'troppe domande da questo indirizzo: riprova tra poco' } };
-      if (!perLink.check(`${presentationId}|${recipientId}`).allowed) {
-        return { status: 429, body: { ok: false, message: 'troppe domande da questo link: riprova tra poco' } };
-      }
+    informativa(presentationId, recipientId) {
+      const sessione = deps.store.leggi(presentationId);
+      const disponibile = sessione.abilitata && !sessione.chiusa;
+      const dove = deps.modelli?.destinazioni('dopo-incontro') ?? [];
+      return {
+        disponibile,
+        mostra: disponibile || sessione.domande.some((d) => d.recipientId === recipientId),
+        giorni: sessione.conservazioneGiorni,
+        fornitori: [...new Set(dove.filter((d) => d.dove === 'fuori').map((d) => d.etichetta.replace(/^va a /, '')))],
+        destinazioneIgnota: dove.some((d) => d.dove === 'ignota'),
+      };
+    },
 
+    async creaDomanda(presentationId, recipientId, testoGrezzo, req) {
+      if (!perIp.check(clientIpFrom(req)).allowed || !perLink.check(`${presentationId}|${recipientId}`).allowed) {
+        return no(429, 'troppe', 'troppe domande in poco tempo: riprova tra un minuto');
+      }
       const testo = typeof testoGrezzo === 'string' ? testoGrezzo.trim() : '';
       const maxLen = deps.limiti?.maxDomandaLunghezza ?? MAX_DOMANDA_CONTINUA_LUNGHEZZA;
-      if (!testo) return { status: 400, body: { ok: false, message: 'scrivi una domanda' } };
-      if (testo.length > maxLen) return { status: 400, body: { ok: false, message: `la domanda supera ${maxLen} caratteri` } };
+      if (!testo) return no(400, 'vuota', 'scrivi una domanda');
+      if (testo.length > maxLen) return no(400, 'lunga', `la domanda supera ${maxLen} caratteri`);
 
-      const sessionePrima = deps.store.leggi(presentationId);
-      if (!sessionePrima.abilitata) return { status: 403, body: { ok: false, message: 'le domande non sono attive per questa presentazione' } };
-
-      const esistenti = sessionePrima.domande.filter((d) => d.recipientId === recipientId);
-      const maxTotali = deps.limiti?.maxDomandeTotaliPerLink ?? MAX_DOMANDE_TOTALI_PER_LINK;
-      if (esistenti.length >= maxTotali) return { status: 429, body: { ok: false, message: 'hai raggiunto il numero massimo di domande per questo link' } };
-      const inCorsoPerLink = esistenti.filter((d) => d.stato === 'in-elaborazione').length;
-      const maxInEl = deps.limiti?.maxDomandeInElaborazionePerLink ?? MAX_DOMANDE_IN_ELABORAZIONE_PER_LINK;
-      if (inCorsoPerLink >= maxInEl) {
-        return { status: 429, body: { ok: false, message: 'hai già domande in attesa di risposta: aspetta prima di farne altre' } };
+      const sessione = deps.store.leggi(presentationId);
+      if (!sessione.abilitata || sessione.chiusa) return chiusa();
+      const mie = sessione.domande.filter((d) => d.recipientId === recipientId);
+      if (mie.length >= (deps.limiti?.maxDomandeTotaliPerLink ?? MAX_DOMANDE_TOTALI_PER_LINK)) {
+        return no(429, 'massimo', 'hai raggiunto il numero massimo di domande per questo link');
       }
-
+      if (mie.filter((d) => d.stato === 'in-elaborazione').length >= (deps.limiti?.maxDomandeInElaborazionePerLink ?? MAX_DOMANDE_IN_ELABORAZIONE_PER_LINK)) {
+        return no(429, 'attendi', 'aspetta la risposta alla domanda precedente');
+      }
       const a = caricaAllineamento(deps, presentationId);
-      if (!a) return { status: 404, body: { ok: false, message: 'presentazione sconosciuta' } };
+      if (!a) return no(404, 'sconosciuta', 'presentazione sconosciuta');
 
-      const { domanda } = await deps.store.aggiungiDomanda(presentationId, recipientId, testo);
+      const scrivi = async (domandaId: string, r: RispostaContinua) => {
+        const aggiornata = await deps.store.impostaRispostaAutomatica(presentationId, domandaId, { ...r, quando: new Date().toISOString() });
+        const d = trova(aggiornata, domandaId);
+        // Annullata o eliminata mentre si rispondeva: non c'è più nulla da mostrare.
+        return { status: 200, body: { ok: true, ...(d ? { domanda: vistaDomandaDestinatario(d) } : { annullata: true }) } };
+      };
 
-      // Riuso: una persona ha già approvato questa stessa domanda (normalizzata) — niente chiamata al modello,
-      // e vale SEMPRE (non dipende dall'impronta: un umano l'ha vagliata esplicitamente).
+      // Una persona ha già risposto a questa stessa domanda: vale sempre, anche se il file è cambiato.
       const norm = normalizzaDomandaPerConfronto(testo);
-      const sessioneOra = deps.store.leggi(presentationId);
-      const riusabile = sessioneOra.riusabili.find((r) => r.domandaNormalizzata === norm);
-      if (riusabile) {
-        const rispostaAutomatica = {
-          esito: 'presente' as const,
-          testo: riusabile.testo,
-          ...(riusabile.slideCitata !== undefined ? { slideCitata: riusabile.slideCitata } : {}),
-          quando: new Date().toISOString(),
-        };
-        const aggiornata = await deps.store.impostaRispostaAutomatica(presentationId, domanda.id, rispostaAutomatica);
-        return { status: 200, body: { ok: true, domanda: vistaDomandaDestinatario(trova(aggiornata, domanda.id)) } };
-      }
-
+      const riusabile = sessione.riusabili.find((r) => r.domandaNormalizzata === norm);
       const fornitore = provaFornitore(deps, presentationId);
-      if (!fornitore) {
-        // #9: senza modello si possono solo girare le domande a una persona, con spiegazione — mai un errore secco.
-        return {
-          status: 200,
-          body: { ok: true, domanda: vistaDomandaDestinatario(domanda), serveUnaPersona: true, motivo: 'nessun-modello' },
-        };
-      }
-      if (!allineato(sessioneOra, a)) {
-        return {
-          status: 200,
-          body: { ok: true, domanda: vistaDomandaDestinatario(domanda), serveUnaPersona: true, motivo: 'contenuto-da-approvare' },
-        };
+      const motivo = riusabile ? undefined : !fornitore ? 'nessun-modello' : !allineato(sessione, a) ? 'contenuto-da-approvare' : undefined;
+      if (riusabile || motivo) {
+        const { domanda } = await deps.store.aggiungiDomanda(presentationId, recipientId, testo);
+        const esito = await scrivi(domanda.id, riusabile ? { esito: 'presente', testo: riusabile.testo, approvataDaPersona: true } : servePersona(a.lingua));
+        return motivo ? { ...esito, body: { ...esito.body, serveUnaPersona: true, motivo } } : esito;
       }
 
-      const maxInsieme = deps.limiti?.maxElaborazioniInsieme ?? MAX_ELABORAZIONI_CONTINUA_INSIEME;
-      if (elaborazioniInCorso >= maxInsieme) {
-        return { status: 503, body: { ok: false, message: 'il servizio sta rispondendo a molte domande: riprova tra poco' } };
+      // Prima di salvare: una domanda rifiutata non deve restare in sospeso.
+      if (elaborazioniInCorso >= (deps.limiti?.maxElaborazioniInsieme ?? MAX_ELABORAZIONI_CONTINUA_INSIEME)) {
+        return no(503, 'occupato', 'il servizio sta rispondendo a molte domande: riprova tra poco');
       }
-
       elaborazioniInCorso += 1;
-      const timeoutMs = deps.limiti?.timeoutMs ?? DEFAULT_CONTINUA_TIMEOUT_MS;
-      // Tempo massimo (due stesure) OPPURE il destinatario chiude la pagina/annulla: stesso principio del
-      // Live, che ferma anche i processi figli (vedi provider.ts) invece di proseguire a vuoto.
-      const controller = new AbortController();
-      const scadenza = AbortSignal.timeout(timeoutMs);
-      scadenza.addEventListener('abort', () => controller.abort(), { once: true });
-      const onClose = () => controller.abort();
-      req.on('close', onClose);
       try {
-        const materiale = materialeDiSessione(a);
-        const risposta: RispostaContinua = await rispondiDomandaContinua({
-          domanda: testo,
-          materiale,
-          lingua: a.lingua,
-          provider: fornitore,
-          signal: controller.signal,
-        });
-        const rispostaAutomatica = {
-          esito: risposta.esito,
-          testo: risposta.testo,
-          ...(risposta.slideCitata !== undefined ? { slideCitata: risposta.slideCitata } : {}),
-          ...(risposta.citazione !== undefined ? { citazione: risposta.citazione } : {}),
-          quando: new Date().toISOString(),
-        };
-        const aggiornata = await deps.store.impostaRispostaAutomatica(presentationId, domanda.id, rispostaAutomatica);
-        return { status: 200, body: { ok: true, domanda: vistaDomandaDestinatario(trova(aggiornata, domanda.id)) } };
-      } catch {
-        const messaggio = scadenza.aborted ? 'il tempo massimo per rispondere è scaduto' : 'non è stato possibile rispondere ora';
-        await deps.store.impostaErrore(presentationId, domanda.id, messaggio);
-        return { status: 200, body: { ok: true, domanda: vistaDomandaDestinatario({ ...domanda, stato: 'errore', erroreTesto: messaggio }), serveUnaPersona: true, motivo: 'errore' } };
+        const { domanda } = await deps.store.aggiungiDomanda(presentationId, recipientId, testo);
+        // Se chi chiede chiude la pagina si prosegue: troverà la risposta al ritorno. Ferma solo «Annulla».
+        const annullo = new AbortController();
+        inCorso.set(domanda.id, annullo);
+        try {
+          const risposta = await rispondiDomandaContinua({
+            domanda: testo,
+            materiale: materialeDiSessione(a, sessione),
+            lingua: a.lingua,
+            provider: fornitore!,
+            signal: AbortSignal.any([annullo.signal, AbortSignal.timeout(deps.limiti?.timeoutMs ?? DEFAULT_CONTINUA_TIMEOUT_MS)]),
+          });
+          return await scrivi(domanda.id, risposta);
+        } catch (err) {
+          if (!annullo.signal.aborted) console.error('[differen-live] risposta automatica non riuscita:', err instanceof Error ? err.message : 'errore');
+          const aggiornata = await deps.store.impostaErrore(presentationId, domanda.id, 'risposta automatica non riuscita');
+          const d = trova(aggiornata, domanda.id);
+          return { status: 200, body: { ok: true, ...(d ? { domanda: vistaDomandaDestinatario(d), serveUnaPersona: true, motivo: 'errore' } : { annullata: true }) } };
+        } finally {
+          inCorso.delete(domanda.id);
+        }
       } finally {
         elaborazioniInCorso -= 1;
-        req.off('close', onClose);
       }
     },
 
     async gira(presentationId, recipientId, domandaId) {
-      const prima = deps.store.domandeDiDestinatario(presentationId, recipientId).find((d) => d.id === domandaId);
-      if (!prima) return { status: 404, body: { ok: false, message: 'domanda non trovata' } };
-      const sessione = await deps.store.giraAPersona(presentationId, domandaId, recipientId);
-      const aggiornata = sessione.domande.find((d) => d.id === domandaId);
-      if (aggiornata?.stato === 'girata') {
+      const prima = deps.store.leggi(presentationId);
+      const domanda = prima.domande.find((d) => d.id === domandaId && d.recipientId === recipientId);
+      if (!domanda) return no(404, 'sconosciuta', 'domanda non trovata');
+      if (!prima.abilitata || prima.chiusa) return chiusa();
+      if (domanda.stato === 'in-elaborazione') return no(409, 'attendi', 'aspetta la risposta, poi puoi girarla');
+      const nuova = !domanda.girata && !domanda.rispostaPersona;
+      const aggiornata = trova(await deps.store.giraAPersona(presentationId, domandaId, recipientId), domandaId);
+      if (nuova && aggiornata) {
         try {
           deps.onDomandaGirata?.({ presentationId, recipientId, domandaId, testo: aggiornata.testo });
         } catch {
@@ -254,19 +269,34 @@ export function creaContinuaPubblico(deps: ContinuaDeps): ContinuaPubblico {
     },
 
     async annulla(presentationId, recipientId, domandaId) {
-      await deps.store.annullaDomanda(presentationId, domandaId, recipientId);
+      const mia = deps.store.domandeDiDestinatario(presentationId, recipientId).some((d) => d.id === domandaId);
+      if (mia) {
+        await deps.store.annullaDomanda(presentationId, domandaId, recipientId);
+        inCorso.get(domandaId)?.abort();
+      }
       return { status: 200, body: { ok: true } };
     },
   };
 }
 
-function trova(sessione: ContinuaSessione, id: string): ContinuaDomanda {
-  const d = sessione.domande.find((x) => x.id === id);
-  if (!d) throw new Error('domanda introvabile dopo la scrittura: incoerenza interna');
-  return d;
+function trova(sessione: ContinuaSessione, id: string): ContinuaDomanda | undefined {
+  return sessione.domande.find((x) => x.id === id);
 }
 
 // --- Lato chi presenta (pannello, dietro chiave di amministrazione) -------
+
+/** Una pagina di un altro sito non può scrivere qui, né dal pannello né da un link personale. */
+export function richiestaDaStessaOrigine(req: IncomingMessage): boolean {
+  const sito = req.headers['sec-fetch-site'];
+  if (sito !== undefined && sito !== 'same-origin' && sito !== 'none') return false;
+  const { origin, host } = req.headers;
+  if (origin === undefined) return true;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
 
 export type ContinuaApi = (req: IncomingMessage, res: ServerResponse, percorso: string) => Promise<void>;
 
@@ -282,10 +312,6 @@ interface SessioneAmministrazione {
 }
 
 const risorsa = (nome: string): string => readFileSync(new URL(`./${nome}`, import.meta.url), 'utf8');
-
-function statoDomandaAmministrazione(d: ContinuaDomanda) {
-  return d; // già nella forma giusta: nessun dato aggiuntivo da nascondere qui (il pannello è dietro la chiave).
-}
 
 export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
   const pagina = risorsa('continuaPagina.html');
@@ -315,17 +341,7 @@ export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
     (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '') +
     (durata === undefined ? '' : `; Max-Age=${durata}`);
 
-  const stessaOrigine = (req: IncomingMessage): boolean => {
-    const sito = req.headers['sec-fetch-site'];
-    if (sito !== undefined && sito !== 'same-origin' && sito !== 'none') return false;
-    const { origin, host } = req.headers;
-    if (origin === undefined) return true;
-    try {
-      return new URL(origin).host === host;
-    } catch {
-      return false;
-    }
-  };
+  const stessaOrigine = (req: IncomingMessage): boolean => richiestaDaStessaOrigine(req);
 
   const chiaveValida = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && safeEqual(v, deps.adminKey);
 
@@ -343,7 +359,12 @@ export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
         : null,
       haModello: provaFornitore(deps, presentationId) !== undefined,
       lingua: a?.lingua,
-      domande: [...sessione.domande].reverse().map(statoDomandaAmministrazione),
+      // Ciò che si approva, da leggere prima di approvare. L'impronta torna indietro con l'approvazione.
+      impronta: a?.impronta,
+      contenuti: a ? materialeDiSessione(a).slide.map(({ numero, titolo, testo, fonti }) => ({ numero, titolo, testo, fonti })) : [],
+      inAttesa: sessione.domande.filter((d) => d.stato === 'girata').length,
+      // Prima quelle che aspettano una persona, poi le più recenti.
+      domande: [...sessione.domande].reverse().sort((x, y) => Number(y.stato === 'girata') - Number(x.stato === 'girata')),
       riusabili: sessione.riusabili,
     };
   }
@@ -414,7 +435,7 @@ export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
       return sendJson(res, 200, { ok: true });
     }
 
-    const m = /^([^/]+)\/(stato|abilita|approva|chiudi|elimina|conservazione|domanda|destinatario)(?:\/(.*))?$/.exec(azione);
+    const m = /^([^/]+)\/(stato|abilita|approva|chiudi|elimina|conservazione|domanda|destinatario|riusabile)(?:\/(.*))?$/.exec(azione);
     if (!m) return no(404, 'non trovato');
     const [, presentationIdRaw, sotto, resto] = m;
     const presentationId = decodeURIComponent(presentationIdRaw);
@@ -434,8 +455,12 @@ export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
       }
 
       if (metodo === 'POST' && sotto === 'approva') {
+        const dati = await corpo();
+        if (!dati) return;
         const a = caricaAllineamento(deps, presentationId);
         if (!a) return no(404, 'presentazione sconosciuta');
+        // Si approva ciò che si è letto, non ciò che il file è diventato nel frattempo.
+        if (dati.impronta !== a.impronta) return no(409, 'la presentazione è cambiata: ricarica la pagina, rileggi i contenuti e approva di nuovo.');
         await deps.store.approva(presentationId, a.impronta);
         return sendJson(res, 200, { ok: true, ...extraCsrf, ...statoCompleto(presentationId) });
       }
@@ -455,7 +480,7 @@ export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
         const dati = await corpo();
         if (!dati) return;
         const giorni = Number(dati.giorni);
-        if (!Number.isInteger(giorni) || giorni < 1) return no(400, 'i giorni di conservazione devono essere un intero maggiore di zero');
+        if (!Number.isInteger(giorni) || giorni < 1 || giorni > 3650) return no(400, 'i giorni di conservazione vanno da 1 a 3650');
         await deps.store.impostaConservazioneGiorni(presentationId, giorni);
         return sendJson(res, 200, { ok: true, ...extraCsrf, ...statoCompleto(presentationId) });
       }
@@ -471,6 +496,8 @@ export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
           if (!dati) return;
           const testo = typeof dati.testo === 'string' ? dati.testo.trim() : '';
           if (!testo) return no(400, 'scrivi una risposta');
+          if (testo.length > MAX_RISPOSTA_PERSONA) return no(400, `la risposta supera ${MAX_RISPOSTA_PERSONA} caratteri`);
+          if (!trova(deps.store.leggi(presentationId), domandaId)) return no(404, 'domanda sconosciuta');
           await deps.store.rispondiPersona(presentationId, domandaId, testo);
           return sendJson(res, 200, { ok: true, ...extraCsrf, ...statoCompleto(presentationId) });
         }
@@ -479,13 +506,12 @@ export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
           const dati = await corpo();
           if (!dati) return;
           const testo = typeof dati.testo === 'string' ? dati.testo.trim() : '';
-          if (!testo) return no(400, 'scrivi il testo da riusare');
-          const sessione = deps.store.leggi(presentationId);
-          const domanda = sessione.domande.find((d) => d.id === domandaId);
-          if (!domanda) return no(404, 'domanda sconosciuta');
-          const normalizzata = normalizzaDomandaPerConfronto(domanda.testo);
-          const slideCitata = domanda.rispostaAutomatica?.esito === 'presente' ? domanda.rispostaAutomatica.slideCitata : undefined;
-          await deps.store.approvaPerRiuso(presentationId, domandaId, testo, normalizzata, domanda.testo.slice(0, 160), slideCitata);
+          const domanda = typeof dati.domanda === 'string' ? dati.domanda.trim() : '';
+          const normalizzata = normalizzaDomandaPerConfronto(domanda);
+          if (!testo || !normalizzata) return no(400, 'scrivi la domanda e la risposta da riusare');
+          if (testo.length > MAX_RISPOSTA_PERSONA || domanda.length > MAX_DOMANDA_CONTINUA_LUNGHEZZA) return no(400, 'il testo da riusare è troppo lungo');
+          if (!trova(deps.store.leggi(presentationId), domandaId)) return no(404, 'domanda sconosciuta');
+          await deps.store.approvaPerRiuso(presentationId, domandaId, testo, normalizzata, domanda);
           return sendJson(res, 200, { ok: true, ...extraCsrf, ...statoCompleto(presentationId) });
         }
 
@@ -495,13 +521,26 @@ export function creaContinuaApi(deps: ContinuaDeps): ContinuaApi {
         }
       }
 
+      if (sotto === 'riusabile' && resto) {
+        const dm = /^([^/]+)\/elimina$/.exec(resto);
+        if (!dm || metodo !== 'POST') return no(404, 'non trovato');
+        await deps.store.eliminaRiusabile(presentationId, dm[1]);
+        return sendJson(res, 200, { ok: true, ...extraCsrf, ...statoCompleto(presentationId) });
+      }
+
       if (sotto === 'destinatario' && resto) {
         const dm = /^([^/]+)\/elimina$/.exec(resto);
         if (!dm || metodo !== 'POST') return no(404, 'non trovato');
-        await deps.store.eliminaDestinatario(presentationId, dm[1]);
+        await deps.store.eliminaDestinatario(presentationId, decodeURIComponent(dm[1]));
         return sendJson(res, 200, { ok: true, ...extraCsrf, ...statoCompleto(presentationId) });
       }
     } catch (err) {
+      // Un errore del disco contiene il percorso sul server: nel registro va il codice, alla pagina niente.
+      const { code } = err as NodeJS.ErrnoException;
+      if (code) {
+        console.error('[differen-live] continua:', code);
+        return no(500, 'operazione non riuscita: riprova');
+      }
       return no(400, err instanceof Error ? err.message : 'richiesta non valida');
     }
     return no(404, 'non trovato');

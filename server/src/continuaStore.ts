@@ -15,7 +15,7 @@
 // una persona le ha vagliate una per una, restano valide anche se il file
 // cambia dopo.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -34,7 +34,7 @@ export interface ContinuaDomanda {
   testo: string;
   creata: string; // ISO 8601
   stato: StatoDomandaContinua;
-  rispostaAutomatica?: { esito: EsitoRispostaContinua; testo: string; slideCitata?: number; citazione?: string; quando: string };
+  rispostaAutomatica?: { esito: EsitoRispostaContinua; testo: string; slideCitata?: number; slideTitolo?: string; citazione?: string; approvataDaPersona?: true; quando: string };
   girata?: { quando: string };
   rispostaPersona?: { testo: string; quando: string };
   /** Presente se questa risposta è stata approvata per il riuso (vedi `riusabili` della sessione). */
@@ -44,9 +44,9 @@ export interface ContinuaDomanda {
 
 export interface RispostaRiusabileSalvata {
   id: string;
-  /** Domanda originale normalizzata (per il confronto), MAI il testo con eventuali dati del destinatario. */
+  /** Domanda riscritta da chi presenta, normalizzata per il confronto. */
   domandaNormalizzata: string;
-  /** Solo per mostrare a chi presenta a cosa si riferiva: testo della domanda, già passato da `testoSicuro` a monte. */
+  /** La stessa domanda, leggibile. È quella riscritta da chi presenta: mai quella del destinatario, che scadrebbe con la conservazione. */
   domandaEsempio: string;
   testo: string;
   slideCitata?: number;
@@ -79,6 +79,9 @@ function vuota(presentationId: string): ContinuaSessione {
     conservazioneGiorni: CONSERVAZIONE_GIORNI_PREDEFINITA,
   };
 }
+
+/** Oltre questo tempo nessuno sta più rispondendo: il servizio si è fermato a metà. */
+const ELABORAZIONE_MASSIMA_MS = 5 * 60 * 1000;
 
 export class ContinuaStore {
   private readonly dir: string;
@@ -126,9 +129,22 @@ export class ContinuaStore {
   /** Cancellazione reale (non un flag): le righe scadute spariscono dal file. */
   private pulisci(sessione: ContinuaSessione, ora: number): { sessione: ContinuaSessione; cambiato: boolean } {
     const limite = ora - sessione.conservazioneGiorni * 24 * 60 * 60 * 1000;
-    const domande = sessione.domande.filter((d) => Date.parse(d.creata) >= limite);
-    if (domande.length === sessione.domande.length) return { sessione, cambiato: false };
+    let cambiato = false;
+    const domande = sessione.domande
+      .filter((d) => Date.parse(d.creata) >= limite)
+      .map((d) => {
+        if (d.stato !== 'in-elaborazione' || Date.parse(d.creata) >= ora - ELABORAZIONE_MASSIMA_MS) return d;
+        cambiato = true;
+        return { ...d, stato: 'errore' as const, erroreTesto: 'risposta interrotta' };
+      });
+    if (!cambiato && domande.length === sessione.domande.length) return { sessione, cambiato: false };
     return { sessione: { ...sessione, domande }, cambiato: true };
+  }
+
+  /** Conservazione su tutte le presentazioni, anche quelle che nessuno apre più. */
+  pulisciTutto(ora: number = Date.now()): void {
+    if (!existsSync(this.dir)) return;
+    for (const nome of readdirSync(this.dir)) if (nome.endsWith('.json')) this.leggi(nome.slice(0, -'.json'.length), ora);
   }
 
   /** Lettura: applica la conservazione (scrivendo su disco se qualcosa è scaduto). */
@@ -208,14 +224,14 @@ export class ContinuaStore {
   ): Promise<ContinuaSessione> {
     return this.aggiorna(presentationId, (s) => ({
       ...s,
-      domande: s.domande.map((d) => (d.id === domandaId ? { ...d, stato, rispostaAutomatica } : d)),
+      domande: s.domande.map((d) => (d.id === domandaId && d.stato === 'in-elaborazione' ? { ...d, stato, rispostaAutomatica } : d)),
     }));
   }
 
   impostaErrore(presentationId: string, domandaId: string, erroreTesto: string): Promise<ContinuaSessione> {
     return this.aggiorna(presentationId, (s) => ({
       ...s,
-      domande: s.domande.map((d) => (d.id === domandaId ? { ...d, stato: 'errore', erroreTesto } : d)),
+      domande: s.domande.map((d) => (d.id === domandaId && d.stato === 'in-elaborazione' ? { ...d, stato: 'errore', erroreTesto } : d)),
     }));
   }
 
@@ -223,7 +239,7 @@ export class ContinuaStore {
   giraAPersona(presentationId: string, domandaId: string, recipientId: string): Promise<ContinuaSessione> {
     return this.aggiorna(presentationId, (s) => ({
       ...s,
-      domande: s.domande.map((d) => (d.id === domandaId && d.recipientId === recipientId ? { ...d, stato: 'girata', girata: { quando: new Date().toISOString() } } : d)),
+      domande: s.domande.map((d) => (d.id === domandaId && d.recipientId === recipientId && !d.girata && !d.rispostaPersona ? { ...d, stato: 'girata', girata: { quando: new Date().toISOString() } } : d)),
     }));
   }
 
@@ -275,6 +291,10 @@ export class ContinuaStore {
 
   eliminaDomanda(presentationId: string, domandaId: string): Promise<ContinuaSessione> {
     return this.aggiorna(presentationId, (s) => ({ ...s, domande: s.domande.filter((d) => d.id !== domandaId) }));
+  }
+
+  eliminaRiusabile(presentationId: string, id: string): Promise<ContinuaSessione> {
+    return this.aggiorna(presentationId, (s) => ({ ...s, riusabili: s.riusabili.filter((r) => r.id !== id) }));
   }
 
   /** Cancellazione reale di tutte le domande di un destinatario (non solo nascoste). */

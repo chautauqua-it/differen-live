@@ -32,9 +32,13 @@
       <p id="stato-modello"></p>
       <p id="stato-approvazione"></p>
       <div class="azioni">
-        <button type="button" id="approva" class="primario">Approva i contenuti attuali per le risposte automatiche</button>
-        <button type="button" id="chiudi" class="pericolo">Chiudi definitivamente</button>
+        <button type="button" id="approva" class="primario">Approva questi contenuti</button>
       </div>
+      <details id="contenuti">
+        <summary>Che cosa può usare per rispondere</summary>
+        <p>Il testo visibile delle slide e le sole fonti dichiarate nelle note. Il resto delle note non esce mai.</p>
+        <ol id="contenuti-elenco"></ol>
+      </details>
       <div class="riga"><label for="conservazione-giorni">Conservazione (giorni)</label><input type="number" id="conservazione-giorni" min="1" step="1"><button type="button" id="conservazione-salva">Salva</button></div>
       <details>
         <summary>Elimina tutti i dati di questa presentazione</summary>
@@ -45,12 +49,14 @@
 
     <section aria-labelledby="t-domande">
       <h2 id="t-domande">Domande</h2>
+      <p id="in-attesa" role="status"></p>
       <p id="domande-vuoto" hidden>Nessuna domanda ancora.</p>
       <ul id="domande-elenco"></ul>
     </section>
 
     <section aria-labelledby="t-riusabili">
       <h2 id="t-riusabili">Risposte approvate per il riuso</h2>
+      <p>Le vede chiunque faccia una domanda simile. Non scadono: si tolgono da qui.</p>
       <p id="riusabili-vuoto" hidden>Nessuna, ancora.</p>
       <ul id="riusabili-elenco"></ul>
     </section>

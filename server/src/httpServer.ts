@@ -24,7 +24,7 @@ import type { LlmProvider } from '../../copione/src/provider.ts';
 import type { GestoreModelli } from '../../copione/src/modelli/gestore.ts';
 import { creaImpostazioni, type Impostazioni } from './impostazioni.ts';
 import { creaVersioniApi, type VersioniApi } from './versioniApi.ts';
-import { creaContinuaApi, creaContinuaPubblico, type ContinuaApi, type ContinuaPubblico, type LimitiContinua } from './continuaApi.ts';
+import { creaContinuaApi, creaContinuaPubblico, richiestaDaStessaOrigine, type ContinuaApi, type ContinuaPubblico, type LimitiContinua } from './continuaApi.ts';
 import type { ContinuaStore, GestoreDomandaGirata } from './continuaStore.ts';
 import { loadParsedPresentation, percorsoFileMarchio } from './presentationContent.ts';
 import { linguaDi } from '../../copione/src/versioni.ts';
@@ -470,9 +470,7 @@ function handleRequest(
         const senzaCopia = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
         const parsed = result.status === 200 ? loadParsedPresentation(deps.presentations, result.body.presentationId ?? '') : undefined;
         if (parsed) {
-          const continuaInfo = deps.continuaStore && result.status === 200 && result.body.presentationId
-            ? (() => { const s = deps.continuaStore!.leggi(result.body.presentationId!); return { disponibile: s.abilitata && !s.chiusa }; })()
-            : { disponibile: false };
+          const continua = continuaPubblico && result.body.presentationId ? continuaPubblico.informativa(result.body.presentationId, destinatarioDelLink(token, deps)?.recipientId ?? '') : undefined;
           // La lingua dell'interfaccia del destinatario segue quella della presentazione (linguaDi): la risposta
           // automatica arriva nella stessa lingua, vedi continuaApi.ts.
           let lingua: 'it' | 'en' = 'it';
@@ -484,7 +482,7 @@ function handleRequest(
               // Un file che il lettore a blocchi rifiuta non deve rompere la lettura: resta l'italiano.
             }
           }
-          sendHtml(res, 200, renderLetturaPage(mazzoPubblico(parsed), { continua: continuaInfo, lingua }), senzaCopia);
+          sendHtml(res, 200, renderLetturaPage(mazzoPubblico(parsed), { continua, lingua }), senzaCopia);
         }
         else {
           const [stato, testo] = result.status === 410
@@ -505,7 +503,15 @@ function handleRequest(
   // Il link firmato resta l'unica autorizzazione, anche qui (mai un cookie o
   // un id scelto dal chiamante): `destinatarioDelLink` ricontrolla firma,
   // scadenza e revoca a ogni chiamata, come per la vista e il PDF.
-  if (continuaPubblico) {
+  if (continuaPubblico && method === 'POST' && /^\/p\/[^/]+\/domanda(\/|$)/.test(url.pathname)) {
+    if (!richiestaDaStessaOrigine(req)) {
+      sendJson(res, 403, { ok: false, message: 'richiesta da un altro sito' });
+      return;
+    }
+    if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) {
+      sendJson(res, 415, { ok: false, message: 'atteso JSON' });
+      return;
+    }
     const domandaAzioneMatch = url.pathname.match(/^\/p\/([^/]+)\/domanda\/([^/]+)\/(gira|annulla)$/);
     if (domandaAzioneMatch && method === 'POST') {
       const dest = destinatarioDelLink(decodifica(domandaAzioneMatch[1]), deps);
@@ -535,7 +541,7 @@ function handleRequest(
             });
             return;
           }
-          continuaPubblico
+          return continuaPubblico
             .creaDomanda(dest.presentationId, dest.recipientId, bodyResult.body.testo, req)
             .then((r) => sendJson(res, r.status, r.body));
         })

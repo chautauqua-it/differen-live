@@ -208,10 +208,11 @@ test('file cambiato dopo l’approvazione: risposte automatiche ferme, ma si pu�
   assert.equal(r.stato, 200);
   assert.equal(r.json.serveUnaPersona, true);
   assert.equal(r.json.motivo, 'contenuto-da-approvare');
-  assert.equal(r.json.domanda.stato, 'in-elaborazione');
+  assert.equal(r.json.domanda.stato, 'risposta-automatica', 'niente «sto cercando» senza fine');
+  assert.equal(r.json.domanda.rispostaAutomatica.esito, 'persona');
   assert.equal(provider.chiamate.length, 0, 'nessuna chiamata al modello su contenuti non allineati');
 
-  const gira = await chiedi(base, 'POST', `/p/${token}/domanda/${r.json.domanda.id}/gira`);
+  const gira = await chiedi(base, 'POST', `/p/${token}/domanda/${r.json.domanda.id}/gira`, {}, {});
   assert.equal(gira.stato, 200);
   assert.equal(gira.json.domanda.stato, 'girata');
   void dir;
@@ -228,6 +229,8 @@ test('senza modello collegato: si può solo girare a una persona, mai un errore 
   assert.equal(r.stato, 200);
   assert.equal(r.json.serveUnaPersona, true);
   assert.equal(r.json.motivo, 'nessun-modello');
+  const gira = await chiedi(base, 'POST', `/p/${token}/domanda/${r.json.domanda.id}/gira`, {}, {});
+  assert.equal(gira.json.domanda.stato, 'girata');
 });
 
 test('domande disattivate: 403, nessuna domanda creata', async (t) => {
@@ -321,7 +324,7 @@ test('riuso di una risposta approvata da una persona: niente nuova chiamata al m
   const prima = await chiedi(base, 'POST', `/p/${token}/domanda`, {}, { testo: 'Quanti posti studio ci sono?' });
   const sess = await admin();
   await chiedi(base, 'POST', `/continua/api/${ID}/domanda/${prima.json.domanda.id}/rispondi`, { cookie: sess.cookie, 'x-csrf-token': sess['x-csrf-token'] }, { testo: 'Ci sono 40 posti studio.' });
-  await chiedi(base, 'POST', `/continua/api/${ID}/domanda/${prima.json.domanda.id}/approva-riuso`, { cookie: sess.cookie, 'x-csrf-token': sess['x-csrf-token'] }, { testo: 'Ci sono 40 posti studio disponibili.' });
+  await chiedi(base, 'POST', `/continua/api/${ID}/domanda/${prima.json.domanda.id}/approva-riuso`, { cookie: sess.cookie, 'x-csrf-token': sess['x-csrf-token'] }, { domanda: 'Quanti posti studio ci sono?', testo: 'Ci sono 40 posti studio disponibili.' });
 
   const altroToken = link(SECRET, 'un-altro-destinatario');
   const seconda = await chiedi(base, 'POST', `/p/${altroToken}/domanda`, {}, { testo: 'quanti posti studio ci sono??' });
@@ -334,7 +337,7 @@ test('pagina di lettura: il riquadro domande c’è solo se è attiva, con la li
   const token = link(SECRET, 'lettore');
   const spenta = await chiedi(base, 'GET', `/p/${token}`, { accept: 'text/html' });
   assert.match(spenta.testo, /"continua":\{"disponibile":false\}/);
-  assert.match(spenta.testo, /id="dl-continua"/);
+  assert.doesNotMatch(spenta.testo, /id="dl-continua"/);
 
   await continuaStore.abilita(ID, true);
   const accesa = await chiedi(base, 'GET', `/p/${token}`, { accept: 'text/html' });
@@ -352,4 +355,142 @@ test('limite per link: oltre la soglia di domande al minuto, 429', async (t) => 
     risposte.push(await chiedi(base, 'POST', `/p/${token}/domanda`, {}, { testo: `domanda ${i}` }));
   }
   assert.ok(risposte.some((r) => r.stato === 429), 'un link non deve poter esaurire il servizio: deve scattare un limite');
+});
+
+/** Un modello che risponde solo quando lo si dice. */
+class Sospeso implements LlmProvider {
+  readonly name = 'sospeso';
+  segnali: (AbortSignal | undefined)[] = [];
+  libera!: () => void;
+  private readonly attesa = new Promise<void>((r) => { this.libera = r; });
+  async generate(o: GenerateOptions): Promise<string> {
+    this.segnali.push(o.signal);
+    await Promise.race([this.attesa, new Promise((_, no) => o.signal?.addEventListener('abort', () => no(new Error('annullata'))))]);
+    return JSON.stringify({ esito: 'assente' });
+  }
+}
+
+async function approvata(t: TestContext, extra: Partial<HttpServerDeps>) {
+  const x = await avvia(t, extra);
+  const { improntaOriginale } = await import('../../copione/src/versioni.ts');
+  await x.continuaStore.abilita(ID, true);
+  await x.continuaStore.approva(ID, improntaOriginale(readFileSync(join(x.dir, `${ID}.hype.md`), 'utf8')));
+  return x;
+}
+
+async function finche(cond: () => boolean) {
+  for (let i = 0; i < 200 && !cond(); i += 1) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(cond());
+}
+
+test('chi chiude la pagina ritrova la risposta; «Annulla» ferma il modello e toglie la domanda', async (t) => {
+  const provider = new Sospeso();
+  const { base, continuaStore } = await approvata(t, { continuaProvider: provider });
+  const token = link(SECRET, 'impaziente');
+  const req = request(`${base}/p/${token}/domanda`, { method: 'POST', agent: false, headers: { 'content-type': 'application/json' } });
+  req.on('error', () => {});
+  req.end(JSON.stringify({ testo: 'Prima?' }));
+  await finche(() => provider.segnali.length === 1);
+  req.destroy();
+  const seconda = chiedi(base, 'POST', `/p/${token}/domanda`, {}, { testo: 'Seconda?' });
+  await finche(() => provider.segnali.length === 2);
+  assert.equal((await chiedi(base, 'POST', `/p/${token}/domanda`, {}, { testo: 'Terza?' })).json.codice, 'attendi');
+  const id = continuaStore.leggi(ID).domande[1].id;
+  const altro = link(SECRET, 'estraneo');
+  await chiedi(base, 'POST', `/p/${altro}/domanda/${id}/annulla`, {}, {});
+  assert.equal(provider.segnali[1]!.aborted, false, 'un altro destinatario non può annullare');
+  await chiedi(base, 'POST', `/p/${token}/domanda/${id}/annulla`, {}, {});
+  assert.equal((await seconda).json.annullata, true);
+  provider.libera();
+  await finche(() => continuaStore.leggi(ID).domande[0].stato === 'risposta-automatica');
+  assert.equal(continuaStore.leggi(ID).domande.length, 1);
+});
+
+test('servizio pieno: rifiuto chiaro e nessuna domanda lasciata in sospeso', async (t) => {
+  const provider = new Sospeso();
+  const { base, continuaStore } = await approvata(t, { continuaProvider: provider, continuaLimiti: { maxElaborazioniInsieme: 1 } });
+  const prima = chiedi(base, 'POST', `/p/${link(SECRET, 'uno')}/domanda`, {}, { testo: 'Prima?' });
+  await finche(() => provider.segnali.length === 1);
+  const r = await chiedi(base, 'POST', `/p/${link(SECRET, 'due')}/domanda`, {}, { testo: 'Seconda?' });
+  assert.equal(r.stato, 503);
+  assert.equal(continuaStore.leggi(ID).domande.length, 1);
+  provider.libera();
+  await prima;
+});
+
+test('richieste da un altro sito o non JSON: rifiutate anche con un link valido', async (t) => {
+  const { base, continuaStore } = await avvia(t);
+  await continuaStore.abilita(ID, true);
+  const p = `/p/${link(SECRET, 'x')}/domanda`;
+  assert.equal((await chiedi(base, 'POST', p, { origin: 'https://altrove.example' }, { testo: 'x' })).stato, 403);
+  assert.equal((await chiedi(base, 'POST', p, { 'content-type': 'text/plain' }, { testo: 'x' })).stato, 415);
+  assert.equal(continuaStore.leggi(ID).domande.length, 0);
+});
+
+test('approvazione: mostra i contenuti senza note e vale solo per ciò che si è letto', async (t) => {
+  const { base, dir, continuaStore } = await avvia(t);
+  const h = { 'x-admin-key': ADMIN };
+  const stato = (await chiedi(base, 'GET', `/continua/api/${ID}/stato`, h));
+  assert.match(JSON.stringify(stato.json.contenuti), /12\.000 libri/);
+  assert.doesNotMatch(stato.testo, /GIRASOLE|dubbi sulla sede/);
+  const file = join(dir, `${ID}.hype.md`);
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\n`);
+  assert.equal((await chiedi(base, 'POST', `/continua/api/${ID}/approva`, h, { impronta: stato.json.impronta })).stato, 409);
+  assert.equal(continuaStore.leggi(ID).approvazione, undefined);
+  const nuova = (await chiedi(base, 'GET', `/continua/api/${ID}/stato`, h)).json.impronta;
+  assert.equal((await chiedi(base, 'POST', `/continua/api/${ID}/approva`, h, { impronta: nuova })).json.approvazione.daAggiornare, false);
+});
+
+test('riuso: si conserva la domanda riscritta, mai quella del destinatario; si può togliere', async (t) => {
+  const { base, continuaStore } = await avvia(t);
+  await continuaStore.abilita(ID, true);
+  const h = { 'x-admin-key': ADMIN };
+  const d = (await chiedi(base, 'POST', `/p/${link(SECRET, 'mario')}/domanda`, {}, { testo: 'Sono Mario Prova: posso venire col cane?' })).json.domanda;
+  const u = `/continua/api/${ID}/domanda/${d.id}`;
+  await chiedi(base, 'POST', `${u}/rispondi`, h, { testo: 'Sì, Mario.' });
+  assert.equal((await chiedi(base, 'POST', `${u}/approva-riuso`, h, { testo: 'Sì.' })).stato, 400);
+  const r = await chiedi(base, 'POST', `${u}/approva-riuso`, h, { domanda: 'Si può entrare con il cane?', testo: 'Sì, al guinzaglio.' });
+  await chiedi(base, 'POST', `/continua/api/${ID}/destinatario/mario/elimina`, h, {});
+  assert.doesNotMatch(JSON.stringify(continuaStore.leggi(ID)), /Mario/i);
+  await chiedi(base, 'POST', `/continua/api/${ID}/riusabile/${r.json.riusabili[0].id}/elimina`, h, {});
+  assert.deepEqual(continuaStore.leggi(ID).riusabili, []);
+});
+
+test('a domande chiuse: si rileggono le proprie, non se ne girano altre', async (t) => {
+  const { base, continuaStore } = await avvia(t);
+  await continuaStore.abilita(ID, true);
+  const token = link(SECRET, 'tardivo');
+  const d = (await chiedi(base, 'POST', `/p/${token}/domanda`, {}, { testo: 'Quando?' })).json.domanda;
+  await continuaStore.abilita(ID, false);
+  assert.equal((await chiedi(base, 'POST', `/p/${token}/domanda/${d.id}/gira`, {}, {})).stato, 403);
+  const pagina = (await chiedi(base, 'GET', `/p/${token}`, { accept: 'text/html' })).testo;
+  assert.match(pagina, /dl-continua-elenco/);
+  assert.doesNotMatch(pagina, /dl-continua-form/);
+});
+
+test('pagina di lettura: dice conservazione e regole; in inglese è tutta in inglese', async (t) => {
+  const { base, dir, continuaStore } = await avvia(t);
+  await continuaStore.abilita(ID, true);
+  const it = (await chiedi(base, 'GET', `/p/${link(SECRET, 'l')}`, { accept: 'text/html' })).testo;
+  assert.match(it, /Si cancellano dopo 90 giorni/);
+  assert.match(it, /Scarica PDF/);
+  writeFileSync(join(dir, 'garden.hype.md'), '# The garden\n\nThis is the garden of the city and it is open to all.\n');
+  await continuaStore.abilita('garden', true);
+  const en = (await chiedi(base, 'GET', `/p/${createSignedLink(SECRET, { presentationId: 'garden', recipientId: 'l', issuedAt: new Date().toISOString() })}`, { accept: 'text/html' })).testo;
+  assert.match(en, /<html lang="en">/);
+  assert.match(en, /deleted after 90 days/);
+  assert.doesNotMatch(en, /Scarica|Slide precedente|giorni/);
+});
+
+test('lettura: la tastiera della presentazione non ruba spazi e frecce alla casella della domanda', () => {
+  const js = readFileSync(new URL('../../client/src/viewer/leggi.js', import.meta.url), 'utf8');
+  assert.match(js, /closest\('button, a, video, textarea, input'\)/);
+});
+
+test('servizio di produzione: la funzione è collegata, con i dati nella cartella dati', async (t) => {
+  const { buildDeps } = await import('../src/serve.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'continua-serve-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const deps = buildDeps({ DIFFEREN_LIVE_HMAC_SECRET: 'a1'.repeat(32), DIFFEREN_LIVE_ADMIN_KEY: 'b2'.repeat(24), DIFFEREN_LIVE_DATA_DIR: dir });
+  assert.ok(deps.continuaStore instanceof ContinuaStore);
 });
