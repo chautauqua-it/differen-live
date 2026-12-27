@@ -29,7 +29,8 @@ User=differen-live
 Group=differen-live
 WorkingDirectory=/opt/differen-live
 EnvironmentFile=/etc/differen-live/env
-ExecStart=/usr/bin/env node /opt/differen-live/server/src/serve.ts
+# Sotto MemoryMax: vicino al limite Node libera memoria invece di farsi fermare.
+ExecStart=/usr/bin/env node --max-old-space-size=170 /opt/differen-live/server/src/serve.ts
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=10
