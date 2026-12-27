@@ -11,7 +11,7 @@
 // formato, direttive e marchio. Uscita 0 se è a posto, 1 se ci sono rilievi.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { createEmptyPresentation, type Presentation } from '../../client/src/schema/types.ts';
 import { exportHype, importHype } from '../../client/src/hype/hype.ts';
@@ -24,6 +24,17 @@ import { addHumanMessage, runRound } from './orchestrator.ts';
 import { fornitoreCopione, gestoreDaAmbiente } from './modelli/gestore.ts';
 import { emptyPiano, type Piano } from './piano.ts';
 import { ensureTranscript } from './transcript.ts';
+import {
+  SovrascritturaNonConfermataError,
+  costruisciPresentazioneVersione,
+  nomeFileVersione,
+  proponiVersione,
+  scriviVersione,
+  statoAggiornamento,
+  type Lingua,
+  type Overrides,
+  type Proposta,
+} from './versioni.ts';
 
 function presentationPath(dir: string): string {
   return join(dir, 'presentation.json');
@@ -139,10 +150,147 @@ function cmdVerifica(file: string, opzioni: string[]): void {
   if (!ok) process.exitCode = 1;
 }
 
+function idDaFile(file: string): string {
+  return basename(file).replace(/\.hype\.md$|\.md$/, '');
+}
+
+function parseLista(s: string | undefined): number[] {
+  if (!s) return [];
+  return s
+    .split(',')
+    .map((x) => Number(x.trim()))
+    .filter((n) => Number.isInteger(n) && n > 0);
+}
+
+function opzione(argv: string[], nome: string): string | undefined {
+  const i = argv.indexOf(nome);
+  return i === -1 ? undefined : argv[i + 1];
+}
+
+async function costruisciProposta(file: string, minutiStr: string, pubblico: string, linguaStr: string): Promise<{ presentazione: Presentation; proposta: Proposta }> {
+  const markdown = readFileSync(file, 'utf8');
+  const id = idDaFile(file);
+  const presentazione = importHype(markdown, id, id);
+  const durataMinuti = Number(minutiStr);
+  if (!Number.isFinite(durataMinuti) || durataMinuti <= 0) throw new Error('i minuti devono essere un numero maggiore di zero');
+  if (linguaStr !== 'it' && linguaStr !== 'en') throw new Error('la lingua deve essere "it" o "en"');
+  const gestore = gestoreDaAmbiente(process.env, 'locale');
+  const provider = fornitoreCopione(gestore, 'versioni', id, process.env);
+  const proposta = await proponiVersione({
+    presentazione,
+    markdownOriginale: markdown,
+    richiesta: { durataMinuti, pubblico, lingua: linguaStr as Lingua },
+    provider,
+  });
+  return { presentazione, proposta };
+}
+
+async function cmdVersioneProponi(argv: string[]): Promise<void> {
+  const [file, minuti, pubblico, lingua, ...opzioni] = argv;
+  if (!file || !minuti || !pubblico || !lingua) {
+    console.error('Uso: copione versione proponi <file.hype.md> <minuti> <pubblico> <it|en> [--json]');
+    process.exitCode = 1;
+    return;
+  }
+  const { proposta } = await costruisciProposta(file, minuti, pubblico, lingua);
+  if (opzioni.includes('--json')) {
+    console.log(JSON.stringify(proposta, null, 2));
+    return;
+  }
+  const minutiStimati = Math.round((proposta.durataStimataSecondi / 60) * 10) / 10;
+  console.log(`Proposta ${proposta.id} — durata stimata ${minutiStimati} min (richiesti ${proposta.richiesta.durataMinuti}).`);
+  if (!proposta.raggiungibile) console.log('ATTENZIONE: il tempo richiesto è impossibile da raggiungere, vedi avvisi.');
+  for (const a of proposta.avvisiGenerali) console.log(`  ! ${a}`);
+  for (const s of proposta.slide) {
+    console.log(`  slide ${s.numero} [${s.esito}] ${s.titoloProposto ?? s.titoloOriginale ?? '(senza titolo)'} — ${s.motivo}`);
+    for (const a of s.avvisi) console.log(`      avviso: ${a}`);
+  }
+}
+
+async function cmdVersioneScrivi(argv: string[]): Promise<void> {
+  const [file, minuti, pubblico, lingua, ...opzioni] = argv;
+  if (!file || !minuti || !pubblico || !lingua) {
+    console.error('Uso: copione versione scrivi <file.hype.md> <minuti> <pubblico> <it|en> [--includi n,n] [--escludi n,n] [--conferma] [--json]');
+    process.exitCode = 1;
+    return;
+  }
+  const { presentazione, proposta } = await costruisciProposta(file, minuti, pubblico, lingua);
+  const overrides: Overrides = new Map();
+  for (const n of parseLista(opzione(opzioni, '--includi'))) overrides.set(n, true);
+  for (const n of parseLista(opzione(opzioni, '--escludi'))) overrides.set(n, false);
+  const finale = costruisciPresentazioneVersione(presentazione, proposta, overrides);
+  const markdownFinale = exportHype(finale);
+  const cartella = dirname(resolve(file));
+  const nomeFile = nomeFileVersione(idDaFile(file), proposta.richiesta);
+  const conferma = opzioni.includes('--conferma');
+  try {
+    const percorso = scriviVersione(cartella, nomeFile, markdownFinale, conferma);
+    const minutiStimati = Math.round((proposta.durataStimataSecondi / 60) * 10) / 10;
+    if (opzioni.includes('--json')) {
+      console.log(JSON.stringify({ ok: true, file: percorso, slide: finale.slides.length, durataStimataMinuti: minutiStimati }));
+    } else {
+      console.log(`Scritto: ${percorso} (${finale.slides.length} slide, circa ${minutiStimati} minuti).`);
+    }
+  } catch (err) {
+    if (err instanceof SovrascritturaNonConfermataError) {
+      console.error(`${err.message}. Aggiungi --conferma per sovrascrivere.`);
+      process.exitCode = 1;
+      return;
+    }
+    throw err;
+  }
+}
+
+function cmdVersioneStato(argv: string[]): void {
+  const [fileVersione, fileOriginale, ...opzioni] = argv;
+  if (!fileVersione || !fileOriginale) {
+    console.error('Uso: copione versione stato <versione.hype.md> <originale.hype.md> [--json]');
+    process.exitCode = 1;
+    return;
+  }
+  const markdownVersione = readFileSync(fileVersione, 'utf8');
+  const markdownOriginale = readFileSync(fileOriginale, 'utf8');
+  const stato = statoAggiornamento(markdownVersione, markdownOriginale);
+  if (opzioni.includes('--json')) {
+    console.log(JSON.stringify(stato));
+    return;
+  }
+  if (!stato.èVersione) {
+    console.log(stato.motivo);
+    return;
+  }
+  console.log(stato.aggiornata ? "Aggiornata: corrisponde all'originale attuale." : `Da aggiornare: ${stato.motivo}`);
+}
+
+async function cmdVersione(argv: string[]): Promise<void> {
+  const [sotto, ...resto] = argv;
+  switch (sotto) {
+    case 'proponi':
+      await cmdVersioneProponi(resto);
+      return;
+    case 'scrivi':
+      await cmdVersioneScrivi(resto);
+      return;
+    case 'stato':
+      cmdVersioneStato(resto);
+      return;
+    default:
+      console.error('Uso: copione versione <proponi|scrivi|stato> ...');
+      process.exitCode = 1;
+  }
+}
+
 async function main(): Promise<void> {
-  const [, , cmd, dir, ...rest] = process.argv;
+  const [, , cmd, ...resto] = process.argv;
+  if (cmd === 'versione') {
+    await cmdVersione(resto);
+    return;
+  }
+  const [dir, ...rest] = resto;
   if (!cmd || !dir) {
-    console.error('Uso: copione <nuova|umano|rigira> <cartella> [testo...]\n     copione verifica <file.md> [--marchio <cartella>] [--correggi] [--json]');
+    console.error(
+      'Uso: copione <nuova|umano|rigira> <cartella> [testo...]\n     copione verifica <file.md> [--marchio <cartella>] [--correggi] [--json]\n     copione versione <proponi|scrivi|stato> ...',
+    );
     process.exitCode = 1;
     return;
   }

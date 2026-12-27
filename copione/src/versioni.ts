@@ -25,7 +25,7 @@ import { existsSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 
 import type { Block, DirettivaBlock, Presentation, Slide } from '../../client/src/schema/types.ts';
-import type { LlmProvider } from './provider.ts';
+import { FakeDeterministicProvider, type LlmProvider } from './provider.ts';
 import { generateValidatedJson } from './llmJson.ts';
 import { testoSicuro } from './domandaSlide.ts';
 import { importHype } from '../../client/src/hype/hype.ts';
@@ -503,7 +503,8 @@ export async function proponiVersione(params: ProponiVersioneParams): Promise<Pr
     );
   }
 
-  const usaModello = provider !== undefined && (provider.disponibile?.() ?? true);
+  // Il finto deterministico (nessun modello collegato al compito) conta come "senza modello": niente chiamata sprecata, messaggio chiaro invece del generico "non ha risposto".
+  const usaModello = provider !== undefined && !(provider instanceof FakeDeterministicProvider) && (provider.disponibile?.() ?? true);
   let decisioni: Map<number, Decisione>;
   if (!usaModello) {
     decisioni = decisioneSenzaModello(analisi, budgetSecondi);
