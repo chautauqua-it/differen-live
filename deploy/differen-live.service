@@ -66,6 +66,9 @@ SystemCallFilter=~@privileged @resources
 
 # --- Limiti di risorsa (richiesto: MemoryMax 256M) -------------------------
 MemoryMax=256M
+# Su un server condiviso non deve togliere tempo agli altri servizi.
+CPUQuota=100%
+CPUWeight=50
 TasksMax=128
 
 [Install]
