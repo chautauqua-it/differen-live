@@ -18,8 +18,13 @@ Endpoint pubblici (nessuna autenticazione):
 - `POST /live/<id>/voto` — un voto per persona (cookie), a un sondaggio aperto.
 - `POST /live/<id>/domanda`, `/domanda-voto` — domande del pubblico e voti (cookie).
 - `GET /live/<id>/qr-voto.svg` — QR dell'URL di voto.
+- `GET /live/<id>/media/<file>`, `/marchio/<file>` — file della presentazione:
+  solo quelli citati, i media solo dopo che la slide è stata mostrata (prima
+  serve il token di regia). Stessa risposta 404 per «non c'è» e «non ancora».
 - `GET /p/<link-firmato>`, `/p/<link-firmato>/pdf` — vista/PDF con link
-  firmato HMAC (nessun endpoint di enumerazione: senza il link, nulla).
+  firmato HMAC (nessun endpoint di enumerazione: senza il link, nulla). La
+  vista contiene la presentazione intera, mai le note; `/p/<link>/media/…` e
+  `/p/<link>/marchio/…` ricontrollano firma, scadenza e revoca a ogni file.
 
 Endpoint con token di regia (nel link, non autenticazione forte):
 - `GET /live/<id>/relatore?token=...` — pagina + SSE con note del relatore.
@@ -176,6 +181,19 @@ il modello possa ubbidirle: le difese principali stanno nel codice.
   `HttpOnly`, `SameSite=Lax`, scope limitato al path `/live/<id>`; contiene
   solo un ID opaco generato dal server, non un nome né un'email.
 
+### Contenuto ostile in una presentazione
+Una presentazione può arrivare da altri. L'HTML nel Markdown si mostra come
+testo. Gli SVG si leggono e si riscrivono da zero con soli elementi, attributi e
+riferimenti interni ammessi (`client/src/viewer/svg.ts`); gli SVG come file si
+usano solo in `<img>` e, aperti da soli, hanno una CSP che non esegue nulla. La
+CSP delle pagine resta senza `unsafe-inline`: gli stili calcolati si impostano da
+script. Le direttive e il marchio sono dati, con valori controllati.
+
+### File fuori dalla cartella
+Id di presentazione, media, marchio e caratteri sono nomi, mai percorsi. Dopo
+la risoluzione dei link simbolici il file deve stare nella sua cartella
+(`fileConfinato`), entro un limite di dimensione.
+
 ### SSRF / richieste lato server verso l'esterno
 Non applicabile: il servizio non effettua mai richieste HTTP verso URL
 fornite da un chiamante (l'unico uso di un URL esterno è la costruzione
@@ -206,9 +224,10 @@ per comporre un percorso locale — non una richiesta in uscita).
    noto del canale Live prima di questo passo (vedi README).
 5. Nessuna revisione di sicurezza indipendente è ancora stata fatta:
    serve prima di qualunque esposizione reale.
-6. Il parser Hype lato server resta minimo (titolo/testo/note): le pagine
-   pubbliche non mostrano ancora media/codice/grafici delle slide, solo
-   testo (vedi README, "Cosa manca").
+6. Le voci di un elenco «a passi» non ancora mostrate, e i titoli dei luoghi
+   di una tela, sono già nella pagina del pubblico: nascosti, non segreti.
+   Una vista `/p/<link>` già aperta resta visibile dopo la revoca, finché non
+   si ricarica.
 
 7. **Bloccante per un evento pubblico:** `copione/scripts/llm-claude.sh` usa la
    CLI locale, che passa al modello l'email dell'account e la cartella di

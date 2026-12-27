@@ -115,7 +115,7 @@ sottocartelle. Esempio completo: `examples/marchi/fiumelento/`.
 | `formato` | `"differen-live/marchio@1"` |
 | `id`, `nome` | identificatore (minuscole, cifre, trattini) e nome leggibile |
 | `colori` | gli stessi nomi di Hype senza `color_`: `background`, `foreground`, `accent`, `dark_foreground` obbligatori; `green`, `red`, `yellow`, `magenta`, `cyan` |
-| `caratteri` | `titoli`, `testo`, `codice`: `famiglia`, `ripieghi`, `licenza`, `file` facoltativo (woff2, ttf, otf) |
+| `caratteri` | `titoli`, `testo`, `codice`: `famiglia`, `ripieghi`, `licenza`, `file` e `grassetto` facoltativi (woff2, ttf, otf) |
 | `loghi` | `file`, `uso` (`chiaro` o `scuro`: il fondo su cui sta), `rispetto` (spazio libero, in altezze del logo), `larghezzaMinima` in percento della slide |
 | `posizioneLogo` | come `position` di Hype, oppure `nessuna` |
 | `tono` | `indicazioni` per chi scrive, `evitare` (parole vietate), `esclamativi` |
