@@ -487,6 +487,51 @@ export function getRelatoreJs(): string {
   domandeToggle.addEventListener('click', function () { domandePanel.hidden = false; });
   document.getElementById('dl-domande-chiudi').addEventListener('click', function () { domandePanel.hidden = true; });
   filoBtn.addEventListener('click', function () { invia('torna-al-filo'); });
+
+  // --- «Mi restano N minuti»: percorso più corto, calcolato dal server, da confermare o annullare ---
+  var tempoPanel = document.getElementById('dl-tempo-panel');
+  var tempoToggle = document.getElementById('dl-tempo-toggle');
+  document.getElementById('dl-tempo-toggle').addEventListener('click', function () { tempoPanel.hidden = false; });
+  document.getElementById('dl-tempo-chiudi').addEventListener('click', function () { tempoPanel.hidden = true; });
+  document.getElementById('dl-tempo-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var campo = document.getElementById('dl-tempo-minuti');
+    var minuti = Number(campo.value);
+    var msg = document.getElementById('dl-tempo-messaggio');
+    if (!minuti || minuti <= 0) { msg.textContent = 'Scrivi un numero di minuti maggiore di zero.'; return; }
+    comanda('tempo-proponi', { minuti: minuti });
+  });
+  tempoPanel.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-azione]');
+    if (!btn || btn.disabled) return;
+    comanda(btn.dataset.azione, {});
+  });
+
+  function schedaSalto(d) {
+    return '<li>Slide ' + d.numero + (d.titolo ? ': ' + escapeHtml(d.titolo) : '') + '</li>';
+  }
+
+  function renderTempo(snap) {
+    var p = snap.percorsoResiduo;
+    tempoToggle.textContent = p && p.confermato ? '⏱ Percorso ridotto attivo' : '⏱ Tempo residuo';
+    tempoToggle.dataset.attivo = p && p.confermato ? 'si' : 'no';
+    var html;
+    if (!p) {
+      html = '';
+    } else {
+      var avviso = p.raggiungibile ? '' : '<div class="dl-avviso">Anche saltando tutto il possibile, la chiusura da sola supera il tempo richiesto: qui sotto il massimo che si può togliere.</div>';
+      var righe = p.daSaltare.length > 0 ? '<ul>' + p.daSaltare.map(schedaSalto).join('') + '</ul>' : '<p>Nessuna slide da saltare: si arriva alla chiusura in tempo.</p>';
+      if (p.confermato) {
+        html = avviso + '<p>Percorso ridotto attivo: ' + p.daSaltare.length + ' slide saltate.</p>' + (p.daSaltare.length > 0 ? righe : '') +
+          '<div class="dl-azioni">' + bottone('tempo-annulla', '', 'Torna al percorso completo', true) + '</div>';
+      } else {
+        html = avviso + '<p>Con ' + p.minuti + ' minuti, salterei:</p>' + righe +
+          '<div class="dl-azioni">' + bottone('tempo-conferma', '', 'Conferma', true) + bottone('tempo-annulla', '', 'Annulla') + '</div>';
+      }
+    }
+    scrivi(document.getElementById('dl-tempo-proposta'), html);
+  }
+
   domandePanel.addEventListener('click', function (e) {
     var btn = e.target.closest('[data-azione]');
     if (!btn || btn.disabled) return;
@@ -592,6 +637,7 @@ export function getRelatoreJs(): string {
     receivedAt = Date.now();
     renderPollLive(snap.poll);
     renderDomande(snap);
+    renderTempo(snap);
   }
   ${sseConnectSnippet(
     'regiaPath',
@@ -658,6 +704,16 @@ export function renderPresenterPage(presentationId: string, regiaToken: string):
 <div class="dl-poll-row">
   <button class="dl-poll-toggle" id="dl-domande-toggle">Domande</button>
   <button class="dl-poll-toggle" id="dl-poll-toggle">Sondaggio</button>
+  <button class="dl-poll-toggle" id="dl-tempo-toggle">⏱ Tempo residuo</button>
+</div>
+<div class="dl-domande-panel" id="dl-tempo-panel" hidden>
+  <div class="dl-domande-head"><h1>Quanti minuti restano?</h1><button class="dl-azione" id="dl-tempo-chiudi">Torna alle note</button></div>
+  <div class="dl-avviso" id="dl-tempo-messaggio" role="status"></div>
+  <form class="dl-nuova" id="dl-tempo-form">
+    <input type="number" min="1" step="1" inputmode="numeric" id="dl-tempo-minuti" placeholder="Minuti" aria-label="Minuti rimasti" required>
+    <button class="dl-azione" type="submit">Calcola</button>
+  </form>
+  <div id="dl-tempo-proposta"></div>
 </div>
 <div class="dl-domande-panel" id="dl-domande-panel" hidden>
   <div class="dl-domande-head"><h1>Domande</h1><button class="dl-azione" id="dl-domande-chiudi">Torna alle note</button></div>
