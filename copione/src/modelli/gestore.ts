@@ -27,6 +27,20 @@ export const SOGLIA_DAL_VIVO_MS = 20_000;
 const TIMEOUT_SALA_PROVA_MS = 30_000;
 const TIMEOUT_PROVA_MS = 45_000;
 
+/**
+ * Tempo massimo per compito: «dal-vivo» e «sala-prova» hanno un tetto corto
+ * perché c'è qualcuno in attesa a schermo; gli altri compiti (scrittura,
+ * verifica, «versioni») restano al tempo generico, abbastanza lungo per
+ * due stesure con un modello vero (lezione del 15/12: un tetto troppo corto
+ * per un compito non dal vivo tronca una generazione reale). Pura e
+ * testabile senza attendere il tempo vero.
+ */
+export function timeoutPerCompito(compito: Compito, baseMs: number): number {
+  if (compito === 'dal-vivo') return Math.min(baseMs, TIMEOUT_DAL_VIVO_MS);
+  if (compito === 'sala-prova') return Math.min(baseMs, TIMEOUT_SALA_PROVA_MS);
+  return baseMs;
+}
+
 const FORNITORI_NOTI: Record<string, string> = {
   'api.openai.com': 'OpenAI',
   'api.anthropic.com': 'Anthropic',
@@ -348,12 +362,7 @@ export class GestoreModelli {
     };
 
     const conRiserva = conf.riserva !== null && conf.riserva !== scelto && this.riservaAmmessa(scelto, conf);
-    const massimo =
-      compito === 'dal-vivo'
-        ? Math.min(this.timeoutMs, TIMEOUT_DAL_VIVO_MS)
-        : compito === 'sala-prova'
-          ? Math.min(this.timeoutMs, TIMEOUT_SALA_PROVA_MS)
-          : this.timeoutMs;
+    const massimo = timeoutPerCompito(compito, this.timeoutMs);
     try {
       return await tenta(scelto, compito === 'dal-vivo' && conRiserva ? Math.min(massimo, TIMEOUT_DAL_VIVO_CON_RISERVA_MS) : massimo);
     } catch (err) {
