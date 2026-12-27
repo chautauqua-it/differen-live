@@ -4,6 +4,7 @@
 // messaggio umano scritto nel copione viene letto al giro SUCCESSIVO e ha
 // precedenza (il Regista lo applica prima di ogni altra cosa).
 
+import type { Marchio } from '../../client/src/brand/marchio.ts';
 import type { Presentation } from '../../client/src/schema/types.ts';
 import { parseBrief, type Brief, type RoleResult, type RunContext } from './context.ts';
 import type { LlmProvider } from './provider.ts';
@@ -37,6 +38,7 @@ export async function runRound(
   piano: Piano,
   brief: Brief,
   provider: LlmProvider = createProviderFromEnv(),
+  marchio?: Marchio,
 ): Promise<{ presentation: Presentation; piano: Piano; report: RoundReport }> {
   const fullTranscript = readTranscript(transcriptPath);
   const lastGiro = lastAgentGiro(fullTranscript);
@@ -83,6 +85,7 @@ export async function runRound(
     issuesAperte: [],
     provider,
     piano,
+    marchio,
   };
 
   const registaResult = await step('regista', () => runRegista(ctx));

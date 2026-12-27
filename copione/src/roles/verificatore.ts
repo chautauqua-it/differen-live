@@ -7,12 +7,16 @@
 import { exportHype, importHype } from '../../../client/src/hype/hype.ts';
 import type { Presentation } from '../../../client/src/schema/types.ts';
 import type { RunContext } from '../context.ts';
+import type { Marchio } from '../../../client/src/brand/marchio.ts';
+import { leggiTabella } from '../../../client/src/viewer/markdown.ts';
+import { controllaDirettive } from '../../../client/src/viewer/vista.ts';
+import { controllaMarchio, type RilievoMarchio } from './verificatoreMarchio.ts';
 
 export const SYSTEM_PROMPT = `Sei il Verificatore. Controlli, senza
 modificare nulla: 1) ogni numero nel testo ha una fonte nelle note del
 relatore; 2) il numero di slide rispetta la durata richiesta; 3) al
 massimo un media per slide; 4) l'esportazione Hype è valida (si riesporta
-e si rilegge senza errori). Se trovi un problema lo scrivi in modo che
+e si rilegge senza errori); 5) le direttive e il marchio, se dichiarato. Se trovi un problema lo scrivi in modo che
 l'Autore o il Grafico possano correggerlo, citando l'id della slide.`;
 
 // Esportata: serve anche all'Autore per togliere (scrub) un numero senza
@@ -43,6 +47,8 @@ export function withoutOrdinalMarkers(markdown: string): string {
 export interface VerificaResult {
   ok: boolean;
   issues: string[];
+  /** Rilievi sul marchio, con slide, regola e proposta; anche in `issues` come testo. */
+  marchio: RilievoMarchio[];
 }
 
 /** Testi "di fonte valida" per un numero: la richiesta iniziale dell'umano
@@ -65,6 +71,8 @@ function numeroCopertoDaTesti(numero: string, fonti: FontiTestuali): boolean {
 
 const MAX_TEXT_CHARS = 350;
 const MAX_TEXT_RIGHE = 4;
+/** Una tabella si legge per righe: oltre queste, su una slide non si segue. */
+const MAX_RIGHE_TABELLA = 9;
 const MAX_NOTE_CHARS = 600;
 const MAX_TITOLO_PRESENTAZIONE_CHARS = 70;
 /** Punteggiatura pendente a fine titolo: non un titolo "pulito". */
@@ -74,15 +82,17 @@ export function verifica(
   presentation: Presentation,
   temaMinuti: number | undefined,
   fontiTestuali: FontiTestuali = FONTI_VUOTE,
+  marchio?: Marchio,
 ): VerificaResult {
   const issues: string[] = [];
 
   presentation.slides.forEach((slide) => {
     const textBlocks = slide.blocks.filter((b) => b.type === 'text');
     const notesBlocks = slide.blocks.filter((b) => b.type === 'speaker-notes');
-    const hasSourceNote = notesBlocks.some(
-      (b) => b.type === 'speaker-notes' && /fonte\s*:/i.test(b.markdown),
-    );
+    // La fonte di un widget sta nella sua direttiva, accanto alla data di lettura.
+    const hasSourceNote =
+      notesBlocks.some((b) => b.type === 'speaker-notes' && /fonte\s*:/i.test(b.markdown)) ||
+      slide.blocks.some((b) => b.type === 'direttiva' && typeof b.dati.fonte === 'string' && b.dati.fonte.trim() !== '');
     const haNumeroNonCoperto = textBlocks.some((b) => {
       if (b.type !== 'text') return false;
       if (hasSourceNote) return false;
@@ -97,6 +107,13 @@ export function verifica(
 
     textBlocks.forEach((b) => {
       if (b.type !== 'text') return;
+      const tabella = leggiTabella(b.markdown);
+      if (tabella) {
+        if (tabella.righe.length > MAX_RIGHE_TABELLA) {
+          issues.push(`slide ${slide.id}: tabella di ${tabella.righe.length} righe, massimo ${MAX_RIGHE_TABELLA}`);
+        }
+        return;
+      }
       if (b.markdown.length > MAX_TEXT_CHARS) {
         issues.push(`slide ${slide.id}: testo troppo lungo (${b.markdown.length} caratteri, massimo ${MAX_TEXT_CHARS})`);
       }
@@ -150,7 +167,15 @@ export function verifica(
     issues.push(`esportazione non valida: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  return { ok: issues.length === 0, issues };
+  for (const r of controllaDirettive(presentation)) {
+    issues.push(`slide ${presentation.slides[r.slide - 1].id}: ${r.problema}; proposta: ${r.proposta}`);
+  }
+  const rilievi = marchio ? controllaMarchio(presentation, marchio) : [];
+  for (const r of rilievi) {
+    issues.push(`${r.slideId ? `slide ${r.slideId}` : 'presentazione'}: marchio, ${r.problema}; proposta: ${r.proposta}`);
+  }
+
+  return { ok: issues.length === 0, issues, marchio: rilievi };
 }
 
 export function runVerificatore(ctx: RunContext): { message: string; result: VerificaResult } {
@@ -158,9 +183,9 @@ export function runVerificatore(ctx: RunContext): { message: string; result: Ver
     richiesta: ctx.brief.testo,
     messaggiUmani: ctx.transcript.filter((m) => m.autore === 'umano').map((m) => m.testo),
   };
-  const result = verifica(ctx.presentation, ctx.brief.temaMinuti, fontiTestuali);
+  const result = verifica(ctx.presentation, ctx.brief.temaMinuti, fontiTestuali, ctx.marchio);
   const message = result.ok
-    ? 'Verifica superata: fonti presenti, media al massimo uno per slide, durata rispettata, export valido.'
+    ? 'Verifica superata: fonti presenti, media al massimo uno per slide, durata rispettata, export valido.' + (ctx.marchio ? ' Marchio rispettato.' : '')
     : `Verifica NON superata: ${result.issues.join('; ')}.`;
   return { message, result };
 }

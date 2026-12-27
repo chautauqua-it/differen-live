@@ -17,7 +17,9 @@
 import { createEmptyPresentation, type Presentation, type Slide } from '../../client/src/schema/types.ts';
 import type { LlmProvider } from './provider.ts';
 import { generateValidatedJson } from './llmJson.ts';
+import type { Marchio } from '../../client/src/brand/marchio.ts';
 import { verifica } from './roles/verificatore.ts';
+import { controllaMarchio, correggiSlide, istruzioniMarchio } from './roles/verificatoreMarchio.ts';
 
 export interface MaterialeSlide {
   /** Numero della slide, 1-based. */
@@ -259,13 +261,15 @@ export interface PreparaSlideParams {
   signal?: AbortSignal;
   /** Proposta precedente che il relatore vuole rifare in altro modo. */
   precedente?: { titolo: string; testo: string };
+  /** Pacchetto marchio: la slide nata dal vivo lo rispetta come le altre. */
+  marchio?: Marchio;
   /** Chiamata quando si passa dalla scrittura al controllo. */
   onFase?: (fase: 'scrittura' | 'verifica') => void;
 }
 
 /** Genera e verifica la slide. Al massimo due stesure; se nessuna passa i controlli, errore leggibile. */
 export async function preparaSlideDaDomanda(params: PreparaSlideParams): Promise<SlideProposta> {
-  const { provider, signal, materiale } = params;
+  const { provider, signal, materiale, marchio } = params;
   const materialeJson = JSON.stringify(materiale);
   if (materialeJson.length > MAX_MATERIALE) {
     // Tagliare farebbe dire «non abbiamo questo dato» quando il dato c'è.
@@ -288,10 +292,16 @@ export async function preparaSlideDaDomanda(params: PreparaSlideParams): Promise
       .filter((s) => s.length > 0)
       .join('\n\n');
     // eslint-disable-next-line no-await-in-loop
-    const bozza = await generateValidatedJson({ provider, signal, system: AUTORE_PROMPT, prompt, validate: validaBozza });
+    const bozza = await generateValidatedJson({ provider, signal, system: marchio ? `${AUTORE_PROMPT}\n${istruzioniMarchio(marchio)}` : AUTORE_PROMPT, prompt, validate: validaBozza });
     if (bozza.esito !== 'presente') return rispostaAssente(bozza, materiale);
 
     params.onFase?.('verifica');
+    if (marchio) {
+      for (const b of correggiSlide(slideHype('dal-vivo-1', bozza), marchio).blocks) {
+        if (b.type === 'title') bozza.titolo = b.text;
+        if (b.type === 'text') bozza.testo = b.markdown;
+      }
+    }
     problemi = controllaBozza(bozza, materiale);
     const slideCitate = [...new Set(bozza.citazioni.map((c) => c.slide))];
     const riferimenti = slideCitate.map((n) => {
@@ -307,6 +317,8 @@ export async function preparaSlideDaDomanda(params: PreparaSlideParams): Promise
     if (problemi.length === 0) {
       // Stesso Verificatore del copione: lunghezze ed esportazione Hype valida.
       problemi = verifica(presentazioneDi(proposta), undefined).issues;
+      // Colori e carattere li mette il palco: qui contano tono, limiti e layout.
+      if (marchio) problemi.push(...controllaMarchio(presentazioneDi(proposta), marchio).filter((r) => r.slide > 0).map((r) => `${r.problema}: ${r.proposta}`));
     }
     if (problemi.length === 0) {
       // eslint-disable-next-line no-await-in-loop

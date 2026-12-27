@@ -3,6 +3,7 @@
 // interattività di rete (sondaggi/QR/Live restano fuori da questo motore).
 
 import type { Block, Presentation } from '../schema/types.ts';
+import { pulisciSvg } from '../viewer/svg.ts';
 
 /**
  * Esportata (oltre all'uso interno del renderer statico) per lo stesso
@@ -78,10 +79,7 @@ function renderBlock(block: Block): string {
         block.lang,
       )}"><code>${escapeHtml(block.code)}</code></pre>`;
     case 'svg':
-      // Markup non sottoposto a escape: è vettoriale fidato, scritto dai
-      // nostri agenti (come in Hype). Da rivedere se un giorno il renderer
-      // accetterà SVG da fonti non fidate (vedi README, "Cosa manca").
-      return `<div class="dl-block dl-svg">${block.markup}</div>`;
+      return `<div class="dl-block dl-svg">${pulisciSvg(block.markup)}</div>`;
     case 'live-data': {
       const frozen = block.lastFetchedAt
         ? `<span class="dl-live-timestamp">congelato: ${escapeHtml(block.lastFetchedAt)}</span>`
@@ -99,6 +97,9 @@ function renderBlock(block: Block): string {
         block.question,
       )}</p><ul class="dl-poll-options">${options}</ul></div>`;
     }
+    case 'direttiva':
+      // Come in Hype: la direttiva non si vede, resta l'alternativa statica.
+      return '';
     case 'speaker-notes':
       // Non visibile nel renderer pubblico: resta nel markup per usi futuri
       // (presenter view) ma nascosto allo spettatore.

@@ -19,6 +19,7 @@
 
 import type { Presentation, SpeakerNotesBlock, TextBlock } from '../../../client/src/schema/types.ts';
 import type { RoleResult, RunContext } from '../context.ts';
+import { applicaMarchio, istruzioniMarchio } from './verificatoreMarchio.ts';
 import { narrate } from '../llmText.ts';
 import { generateValidatedJson } from '../llmJson.ts';
 import { NUMBER_RE, withoutOrdinalMarkers, type FontiTestuali } from './verificatore.ts';
@@ -154,8 +155,10 @@ async function contentFromLlm(
     })
     .join('\n');
 
+  const daRifare = ctx.issuesAperte.filter((i) => slideIds.some((id) => i.startsWith(`slide ${id}:`)));
   const prompt = [
     `Richiesta originale: ${ctx.brief.testo}`,
+    daRifare.length > 0 ? `Il Verificatore ha respinto la stesura precedente:\n${daRifare.join('\n')}` : '',
     pendingText ? `Istruzioni aggiuntive dall'umano (hanno precedenza su tutto il resto):\n${pendingText}` : '',
     `Scrivi il contenuto per queste slide:\n${elenco}`,
   ]
@@ -164,7 +167,7 @@ async function contentFromLlm(
 
   return generateValidatedJson({
     provider: ctx.provider,
-    system: CONTENT_SYSTEM_PROMPT,
+    system: ctx.marchio ? `${CONTENT_SYSTEM_PROMPT}\n${istruzioniMarchio(ctx.marchio)}` : CONTENT_SYSTEM_PROMPT,
     prompt,
     validate: (raw) => validateContentJson(raw, slideIds),
   });
@@ -243,7 +246,11 @@ export async function runAutore(ctx: RunContext): Promise<RoleResult> {
   const messages: string[] = [];
   const fontiTestuali = fontiTestualiFrom(ctx);
 
-  const slidesNeedingContent = ctx.presentation.slides.filter((s) => !slideHasBlockType(s, 'text'));
+  // Tono e lunghezza non si correggono con una regola: la slide si riscrive.
+  const daRiscrivere = new Set(
+    isFake ? [] : ctx.presentation.slides.filter((s) => ctx.issuesAperte.some((i) => i.startsWith(`slide ${s.id}: marchio`))).map((s) => s.id),
+  );
+  const slidesNeedingContent = ctx.presentation.slides.filter((s) => !slideHasBlockType(s, 'text') || daRiscrivere.has(s.id));
   let contentById = new Map<string, { testo: string; note: string }>();
   if (slidesNeedingContent.length > 0 && !isFake) {
     contentById = await contentFromLlm(
@@ -257,11 +264,21 @@ export async function runAutore(ctx: RunContext): Promise<RoleResult> {
     const hasNotes = slideHasBlockType(slide, 'speaker-notes');
     const needsSourceFix = ctx.issuesAperte.some((i) => i.includes(slide.id) && i.includes('fonte'));
 
-    if (hasText && hasNotes && !needsSourceFix) return slide;
+    const riscritta = daRiscrivere.has(slide.id) ? contentById.get(slide.id) : undefined;
+    if (hasText && hasNotes && !needsSourceFix && !riscritta) return slide;
 
     const blocks = [...slide.blocks];
     const generated = contentById.get(slide.id);
     const titolo = titoloSlide(slide);
+
+    if (hasText && riscritta) {
+      // Solo il primo testo libero: tabelle e direttive portano dati, non prosa.
+      const i = blocks.findIndex((b) => b.type === 'text' && !b.markdown.trimStart().startsWith('|'));
+      if (i >= 0) {
+        blocks[i] = { ...(blocks[i] as TextBlock), markdown: rifinisciTesto(riscritta.testo, titolo) };
+        messages.push(`Testo di "${slide.id}" riscritto secondo il marchio.`);
+      }
+    }
 
     if (!hasText) {
       const testoRifinito = rifinisciTesto(
@@ -315,7 +332,8 @@ export async function runAutore(ctx: RunContext): Promise<RoleResult> {
     return { ...slide, blocks };
   });
 
-  const presentation: Presentation = { ...ctx.presentation, slides, updatedAt: new Date().toISOString() };
+  const scritta: Presentation = { ...ctx.presentation, slides, updatedAt: new Date().toISOString() };
+  const presentation = ctx.marchio ? applicaMarchio(scritta, ctx.marchio) : scritta;
   if (messages.length === 0) messages.push('Testi e note già completi, nessuna modifica.');
   const summary = messages.join(' ');
   const message = await narrate({ provider: ctx.provider, system: SYSTEM_PROMPT, summary, giro: ctx.giro });

@@ -1,4 +1,5 @@
 import type { Presentation } from '../../client/src/schema/types.ts';
+import type { Marchio } from '../../client/src/brand/marchio.ts';
 import type { LlmProvider } from './provider.ts';
 import type { Piano } from './piano.ts';
 import type { ScriptMessage } from './transcript.ts';
@@ -32,6 +33,8 @@ export interface RunContext {
    * slide): Autore, Grafico, Dati e Cliente difficile la leggono per
    * scrivere contenuto coerente. Vedi piano.ts. */
   piano: Piano;
+  /** Pacchetto marchio da rispettare, se c'è. */
+  marchio?: Marchio;
 }
 
 export interface RoleResult {

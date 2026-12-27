@@ -1,0 +1,38 @@
+{
+  "formato": "differen-live/marchio@1",
+  "id": "fiumelento",
+  "nome": "Parco Fiumelento",
+  "colori": {
+    "background": "#f5f1e6",
+    "foreground": "#1c2b2a",
+    "accent": "#0b6b68",
+    "dark_foreground": "#55625d",
+    "green": "#3c7a38",
+    "red": "#b23a28",
+    "yellow": "#a96f0c",
+    "magenta": "#7d4a78",
+    "cyan": "#2a6f97"
+  },
+  "caratteri": {
+    "titoli": { "famiglia": "Fraunces", "ripieghi": ["Iowan Old Style", "Palatino Linotype", "Georgia", "serif"], "licenza": "OFL-1.1" },
+    "testo": { "famiglia": "Inter", "ripieghi": ["Avenir Next", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"], "licenza": "OFL-1.1" },
+    "codice": { "famiglia": "JetBrains Mono", "ripieghi": ["Menlo", "Consolas", "monospace"], "licenza": "OFL-1.1" }
+  },
+  "loghi": [
+    { "file": "fiumelento.svg", "uso": "chiaro", "rispetto": 0.5, "larghezzaMinima": 4 },
+    { "file": "fiumelento-scuro.svg", "uso": "scuro", "rispetto": 0.5, "larghezzaMinima": 4 }
+  ],
+  "posizioneLogo": "top-right",
+  "tono": {
+    "indicazioni": [
+      "Frasi brevi, forma attiva, parole di tutti i giorni.",
+      "Il titolo dice la conclusione, non l'argomento.",
+      "Un dato ha sempre fonte e data."
+    ],
+    "evitare": ["rivoluzionario", "eccellenza", "a 360 gradi", "leader"],
+    "esclamativi": false
+  },
+  "layout": ["copertina", "testo", "figura", "immagine", "dati", "codice", "citazione", "tela"],
+  "limiti": { "titolo": 60, "parole": 50, "righe": 5 },
+  "piePagina": { "testo": "Parco Fiumelento · progetto d'esempio", "numero": true }
+}

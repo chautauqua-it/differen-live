@@ -5,12 +5,20 @@
 //   <dir>/piano.json          — scaletta con contenuto (titolo/scopo/minuti per slide)
 //   <dir>/copione.jsonl       — cronologia del copione (append-only)
 //   <dir>/presentation.md     — esportazione Hype (scritta a ogni rigiro)
+//   <dir>/marchio/            — pacchetto marchio da rispettare (facoltativo)
+//
+// `verifica <file.md>` controlla un file Hype qualsiasi, senza copione:
+// formato, direttive e marchio. Uscita 0 se è a posto, 1 se ci sono rilievi.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createEmptyPresentation, type Presentation } from '../../client/src/schema/types.ts';
-import { exportHype } from '../../client/src/hype/hype.ts';
+import { exportHype, importHype } from '../../client/src/hype/hype.ts';
+import { findHardWrappedParagraphs } from '../../client/src/schema/checks.ts';
+import { controllaDirettive } from '../../client/src/viewer/vista.ts';
+import { caricaMarchio } from '../../client/src/brand/marchio.ts';
+import { controllaMarchio, correggiMarkdown } from './roles/verificatoreMarchio.ts';
 import { parseBrief } from './context.ts';
 import { addHumanMessage, runRound } from './orchestrator.ts';
 import { emptyPiano, type Piano } from './piano.ts';
@@ -81,6 +89,8 @@ async function cmdRigira(dir: string): Promise<void> {
     presentation,
     piano,
     brief,
+    undefined,
+    existsSync(join(dir, 'marchio', 'marchio.json')) ? caricaMarchio(join(dir, 'marchio')) : undefined,
   );
   savePresentation(dir, updated);
   savePiano(dir, pianoAggiornato);
@@ -91,10 +101,45 @@ async function cmdRigira(dir: string): Promise<void> {
   console.log(`Esportato: ${mdPath(dir)}`);
 }
 
+function cmdVerifica(file: string, opzioni: string[]): void {
+  const i = opzioni.indexOf('--marchio');
+  const marchio = i === -1 ? undefined : caricaMarchio(opzioni[i + 1] ?? '');
+  let markdown = readFileSync(file, 'utf8');
+  if (opzioni.includes('--correggi')) {
+    if (!marchio) throw new Error('--correggi richiede --marchio <cartella>');
+    const corretto = correggiMarkdown(markdown, marchio);
+    if (corretto !== markdown) writeFileSync(file, corretto, 'utf8');
+    markdown = corretto;
+  }
+  const p = importHype(markdown, 'verifica', '');
+  const rilievi = [
+    ...findHardWrappedParagraphs(p).map((r) => ({
+      slide: r.slideIndex + 1,
+      regola: 'formato',
+      problema: 'un paragrafo va a capo a metà: in Hype l\'a capo si vede',
+      proposta: 'scrivere il paragrafo su una riga, se l\'a capo non è voluto',
+      automatica: false,
+      avviso: true,
+    })),
+    ...controllaDirettive(p).map((r) => ({ ...r, regola: 'direttive', automatica: false, avviso: false })),
+    ...(marchio ? controllaMarchio(p, marchio).map((r) => ({ ...r, avviso: false })) : []),
+  ].sort((a, b) => a.slide - b.slide);
+  const ok = rilievi.every((r) => r.avviso);
+  if (opzioni.includes('--json')) {
+    console.log(JSON.stringify({ ok, slide: p.slides.length, rilievi }, null, 2));
+  } else {
+    for (const r of rilievi) {
+      console.log(`${r.slide === 0 ? 'presentazione' : `slide ${r.slide}`} [${r.regola}${r.avviso ? ', avviso' : ''}] ${r.problema}\n  → ${r.proposta}`);
+    }
+    console.log(ok ? `Verifica superata: ${p.slides.length} slide.` : `Verifica non superata: ${rilievi.filter((r) => !r.avviso).length} rilievi.`);
+  }
+  if (!ok) process.exitCode = 1;
+}
+
 async function main(): Promise<void> {
   const [, , cmd, dir, ...rest] = process.argv;
   if (!cmd || !dir) {
-    console.error('Uso: copione <nuova|umano|rigira> <cartella> [testo...]');
+    console.error('Uso: copione <nuova|umano|rigira> <cartella> [testo...]\n     copione verifica <file.md> [--marchio <cartella>] [--correggi] [--json]');
     process.exitCode = 1;
     return;
   }
@@ -112,6 +157,9 @@ async function main(): Promise<void> {
       break;
     case 'rigira':
       await cmdRigira(dir);
+      break;
+    case 'verifica':
+      cmdVerifica(dir, rest);
       break;
     default:
       console.error(`Comando sconosciuto: ${cmd}`);

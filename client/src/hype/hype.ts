@@ -23,7 +23,8 @@
 //   (nessuna riga di tabella viene mai scambiata per intestazione, media o
 //   fence, quindi il parser esistente non le tocca).
 // - Estensione nostra "differen-live:<tipo> {json}" in un commento HTML:
-//   resta riservata ai soli tipi che Hype non ha (dato-vivo, sondaggio).
+//   resta riservata a ciò che Hype non ha (dato vivo, sondaggio, e le
+//   direttive descritte in FORMATO.md: widget, tela, marchio).
 //   Video non è più un'estensione: ha sintassi nativa (vedi sopra).
 //
 // Compatibilità completa con Hype resta da validare con `hype check` su
@@ -185,24 +186,33 @@ function extractFences(markdown: string): { text: string; fences: Map<string, Fe
   return { text: outLines.join('\n'), fences };
 }
 
-/** Normalizza un commento di estensione "differen-live:tipo {json}". */
+/** Normalizza un commento di estensione "differen-live:tipo {json}"; null se non è un'estensione. */
 function parseExtensionComment(raw: string): Block | null {
   const trimmed = raw.trim();
   if (!trimmed.startsWith(EXT_PREFIX)) return null;
   const rest = trimmed.slice(EXT_PREFIX.length).trim();
-  const spaceIdx = rest.indexOf(' ');
-  if (spaceIdx === -1) return null;
-  const blockType = rest.slice(0, spaceIdx);
-  const jsonPart = rest.slice(spaceIdx + 1);
+  const m = rest.match(/^(\S+)\s*([\s\S]*)$/);
+  const nome = m?.[1] ?? '';
+  const jsonPart = m?.[2] ?? '';
+  let payload: unknown;
   try {
-    const payload = JSON.parse(jsonPart);
-    if (blockType === 'live-data' || blockType === 'poll') {
-      return { id: nextId(blockType), type: blockType, ...payload } as Block;
-    }
-    return null;
+    payload = jsonPart === '' ? {} : JSON.parse(jsonPart);
   } catch {
-    return null;
+    payload = undefined;
   }
+  // Mai una nota del relatore: un'estensione rotta si conserva com'è e si segnala.
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    return { id: nextId('direttiva'), type: 'direttiva', nome, dati: {}, grezzo: rest };
+  }
+  if (nome === 'live-data' || nome === 'poll') {
+    return { ...payload, id: nextId(nome), type: nome } as Block;
+  }
+  return { id: nextId('direttiva'), type: 'direttiva', nome, dati: payload as Record<string, unknown> };
+}
+
+/** JSON per un commento HTML: nessun ">" letterale, quindi nessuna chiusura anticipata. */
+function jsonPerCommento(value: unknown): string {
+  return JSON.stringify(value).replace(/>/g, '\\u003e');
 }
 
 /** Divide il testo di una slide in segmenti: testo normale vs commenti. */
@@ -360,7 +370,9 @@ export function importHype(markdown: string, id: string, title: string): Present
   };
 }
 
-function blockToHypeMarkdown(block: Block): string {
+function blockToHypeMarkdown(block: Block, _i = 0, tutti: Block[] = []): string {
+  // Un file già esportato e riletto ha il testo di riserva come blocco a sé: non si scrive due volte.
+  const giaVisibile = (testo: string) => tutti.some((b) => b.type === 'text' && b.markdown.trim() === testo);
   switch (block.type) {
     case 'title':
       return `${'#'.repeat(block.level ?? 1)} ${block.text}`;
@@ -379,14 +391,16 @@ function blockToHypeMarkdown(block: Block): string {
       // Testo di riserva VISIBILE: in Hype puro (che non conosce questa
       // estensione) la slide non deve restare vuota (ESITO 26/12, punto 3).
       const visible = block.fallbackValue ? `**${block.fallbackValue}**` : `_dato vivo: ${block.source}_`;
-      return `${visible}\n\n<!-- ${EXT_PREFIX}live-data ${JSON.stringify(payload)} -->`;
+      return `${giaVisibile(visible) ? '' : `${visible}\n\n`}<!-- ${EXT_PREFIX}live-data ${jsonPerCommento(payload)} -->`;
     }
     case 'poll': {
       const { id: _id, type: _type, ...payload } = block;
       const optionsList = block.options.map((o) => `- ${o}`).join('\n');
       const visible = `**${block.question}**\n\n${optionsList}`;
-      return `${visible}\n\n<!-- ${EXT_PREFIX}poll ${JSON.stringify(payload)} -->`;
+      return `${giaVisibile(`**${block.question}**`) ? '' : `${visible}\n\n`}<!-- ${EXT_PREFIX}poll ${jsonPerCommento(payload)} -->`;
     }
+    case 'direttiva':
+      return `<!-- ${EXT_PREFIX}${block.grezzo ?? `${block.nome} ${jsonPerCommento(block.dati)}`} -->`;
     case 'speaker-notes':
       return `<!-- ${block.markdown} -->`;
     default: {

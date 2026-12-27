@@ -13,6 +13,7 @@ export type BlockType =
   | 'svg'
   | 'live-data'
   | 'poll'
+  | 'direttiva'
   | 'speaker-notes';
 
 export interface BaseBlock {
@@ -94,6 +95,18 @@ export interface SpeakerNotesBlock extends BaseBlock {
   markdown: string;
 }
 
+/**
+ * Direttiva di differen live! (vedi FORMATO.md): un commento che Hype
+ * nasconde e che vale per il blocco seguente. `grezzo` è presente solo se il
+ * JSON non si legge: si riesporta identico e il Verificatore lo segnala.
+ */
+export interface DirettivaBlock extends BaseBlock {
+  type: 'direttiva';
+  nome: string;
+  dati: Record<string, unknown>;
+  grezzo?: string;
+}
+
 export type Block =
   | TitleBlock
   | TextBlock
@@ -102,6 +115,7 @@ export type Block =
   | SvgBlock
   | LiveDataBlock
   | PollBlock
+  | DirettivaBlock
   | SpeakerNotesBlock;
 
 export interface Slide {
