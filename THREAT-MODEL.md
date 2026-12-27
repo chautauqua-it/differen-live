@@ -25,6 +25,12 @@ Endpoint pubblici (nessuna autenticazione):
   firmato HMAC (nessun endpoint di enumerazione: senza il link, nulla). La
   vista contiene la presentazione intera, mai le note; `/p/<link>/media/…` e
   `/p/<link>/marchio/…` ricontrollano firma, scadenza e revoca a ogni file.
+- `GET /p/<link>/domande`, `POST /p/<link>/domanda`,
+  `/p/<link>/domanda/<id>/gira|annulla` — «la presentazione che continua da
+  sola»: il link firmato resta l'unica autorizzazione anche per fare e
+  rileggere le domande (stessa verifica firma/scadenza/revoca a ogni
+  chiamata, vedi §3ter). Nessun invio esterno da questi endpoint: girare
+  una domanda aggiorna solo lo stato sul server.
 
 Endpoint con token di regia (nel link, non autenticazione forte):
 - `GET /live/<id>/relatore?token=...` — pagina + SSE con note del relatore.
@@ -53,6 +59,12 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
   (`/versioni/api/accesso`) protetto da CSRF, oppure `X-Admin-Key`
   diretto per gli script. La pagina `/versioni/<id>` è raggiungibile da
   tutti ma vuota finché l'API non riconosce chi la apre.
+- `/continua/api/*` — «la presentazione che continua da sola»: accendi/
+  spegni, approva i contenuti attuali, domande in attesa, risposta,
+  approvazione per il riuso, chiudi, elimina. Stesso schema cookie+CSRF
+  di sopra (`/continua/api/accesso`), oppure `X-Admin-Key` diretto. La
+  pagina `/continua/<id>` è raggiungibile da tutti ma vuota finché
+  l'API non riconosce chi la apre.
 - `/impostazioni/api/*` — modelli, chiavi, scelte e limiti. Dal browser la
   chiave si scambia con un cookie di sessione (`/impostazioni/api/accesso`).
   La pagina `/impostazioni/modelli` è raggiungibile da tutti ma vuota.
@@ -67,6 +79,7 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 | Proposta di slide e note generate | `DomandeLive` (in memoria) | No | Solo relatore, fino a «Mostra»; le note restano solo sue |
 | Note del relatore | `ParsedSlide.notes` | No (contenuto editoriale) | Solo con token di regia valido |
 | Sala di prova: ciò che il relatore scrive per la voce, risposte, interruzioni/reazioni | `SalaProvaSession` (in memoria) | Possibile (testo libero del relatore) | Solo chi ha il token della sala di prova; mai le note (`materialeProvaDa` costruisce il materiale da titolo+testo pubblico, le note non entrano nella struttura) |
+| Domande post-incontro e risposte («continua») | `continua/<id>.json` (append, con cancellazione reale) | Possibile (testo libero del destinatario) | Solo quel destinatario (isolato per `recipientId`) e chi presenta; il testo approvato per il riuso non porta mai il nome di chi ha chiesto |
 | Chiavi dei modelli | `modelli.json`, cifrate | No (credenziali) | Solo il fornitore a cui appartengono |
 | Consumi per presentazione | `modelli-consumi.jsonl` | No | Solo amministrazione |
 | Token di regia, chiave admin, segreto HMAC | env/memoria | No (credenziali, non dati personali) | Mai loggati, mai nelle risposte di errore |
@@ -121,6 +134,49 @@ comunque contenuto non destinato ai log).
   su `/live/<id>/comando`) usa il token di regia già esistente, nessuna
   superficie nuova; la proposta vive solo in `PresenterSnapshot`, mai nello
   stato pubblico.
+
+## 3ter. «La presentazione che continua da sola»
+
+- **Superficie**: sul link personale, `GET /p/<link>/domande` e
+  `POST /p/<link>/domanda`, `/p/<link>/domanda/<id>/gira|annulla` — il
+  link firmato resta l'unica autorizzazione (nessun cookie, nessun id
+  scelto dal chiamante: `destinatarioDelLink` ricontrolla firma,
+  scadenza e revoca a ogni chiamata). Lato chi presenta,
+  `/continua/<id>` e `/continua/api/*` dietro chiave di amministrazione,
+  stesso schema cookie+CSRF di `/versioni` e `/impostazioni`.
+- **Contenuti approvati**: testo pubblico delle slide (stesso
+  `ParsedSlide.text`, mai le note tranne le righe «Fonte: …» dichiarate)
+  più le risposte che una persona ha scritto o approvato per il riuso.
+  L'approvazione salva solo un'impronta sha256 del file (riuso di
+  `improntaOriginale`, come le versioni), mai una copia del testo: se il
+  file cambia dopo, l'impronta non corrisponde più e le risposte
+  automatiche si fermano, senza bloccare le domande né il poterle
+  girare a una persona.
+- **Isolamento**: ogni domanda/risposta è legata al `recipientId` del
+  link; un destinatario non vede mai le domande di un altro. Le risposte
+  approvate per il riuso si condividono fra domande simili (confronto
+  testuale normalizzato) ma non portano mai il nome di chi ha chiesto.
+- **Prompt injection**: stessa disciplina di «Domande del pubblico e
+  modello» sotto, applicata alla domanda post-incontro
+  (`copione/src/continua.ts`): citazione letterale obbligatoria (stessi
+  controlli di `domandaSlide.ts`, riusati con `controllaBozza`, non
+  duplicati), numeri ed email/link/percorsi estranei respinti, un
+  secondo Verificatore, e un esito «manipolazione» per domande che
+  provano a dare istruzioni. L'esito «non lo so» lo scrive sempre il
+  codice: una proposta che non supera i controlli non arriva mai al
+  destinatario, nemmeno dopo due stesure.
+- **DoS/abuso**: lunghezza della domanda, domande in attesa e totali per
+  link, chiamate al modello in corso nell'intero processo, tempo
+  massimo con annullamento alla disconnessione, limite di frequenza per
+  IP e per link (`server/src/continuaApi.ts`).
+- **Conservazione**: giorni configurabili (default 90) con cancellazione
+  reale (il file viene riscritto senza la riga, non solo nascosta);
+  eliminazione per singola domanda, per destinatario o per l'intera
+  presentazione, disponibili dal pannello.
+- **Punto di aggancio per un connettore futuro**: `onDomandaGirata` in
+  `continuaStore.ts`/`continuaApi.ts` — chiamato quando una domanda viene
+  girata a una persona, non collegato a nulla per default (nessun invio
+  esterno, email o webhook, in questo passo).
 
 ## 4. Rischi e mitigazioni
 
@@ -379,6 +435,14 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 11. «Resta in casa» descrive l'indirizzo chiamato. Un server locale può
     inoltrare altrove: riconosciamo solo i modelli il cui nome finisce in
     `cloud`, come quelli di Ollama.
+16. «La presentazione che continua da sola» non ha ancora una revisione di
+    sicurezza indipendente oltre ai test automatici e a una prova con un
+    modello reale (27/12/2026): risposte corrette e nessuna nota uscita
+    nelle domande provate, ma il campione è qualitativo, non statistico.
+    Il sistema decide «presente» o «assente» per l'INTERA risposta: non
+    sa rispondere solo alla parte coperta di una domanda con più parti,
+    quindi può scartare anche un dato letteralmente presente se il resto
+    della domanda non lo è (osservato una volta su 16 prove).
 15. Sala di prova: nessuna revisione di sicurezza indipendente oltre i test
     automatici e una prova con un modello reale (27/12/2026, risposte e
     citazioni coerenti, nessuna nota riservata uscita). Con un fornitore
@@ -401,6 +465,7 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 
 - `copione/src/domandaSlide.ts`, `server/src/domande.ts` — domande e slide dal vivo.
 - `copione/src/salaProva.ts`, `server/src/salaProva.ts`, `server/src/provaPages.ts` — sala di prova.
+- `copione/src/continua.ts`, `server/src/continuaStore.ts`, `server/src/continuaApi.ts` — «la presentazione che continua da sola».
 
 - `server/src/security.ts` — primitive (segreti, rate limit, corpo limitato, intestazioni).
 - `server/src/live.ts` — scadenza/revoca token, limiti sondaggio/voti, limite sessioni.
