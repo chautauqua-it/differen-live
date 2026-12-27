@@ -263,7 +263,7 @@ export interface RilievoFormato {
   proposta: string;
 }
 
-const DIRETTIVE = new Set(['sinottico', 'numeri', 'barre', 'linea', 'tappe', 'passi', 'tela', 'luogo', 'marchio']);
+const DIRETTIVE = new Set(['sinottico', 'numeri', 'barre', 'linea', 'tappe', 'passi', 'tela', 'luogo', 'marchio', 'versione']);
 
 /** Controlla le direttive: ciò che `hype check` non può vedere, perché per Hype sono commenti. */
 export function controllaDirettive(p: Presentation): RilievoFormato[] {

@@ -365,7 +365,7 @@ test('scelta per compito, con il predefinito per gli altri; vale subito', async 
 test('riserva: mai da casa a fuori, né dal comando a fuori; ammessa negli altri casi', async (t) => {
   const x = await casaEFuori(t, () => 500, { COPIONE_LLM_CMD: '/usr/bin/false' });
   x.g.scegli({ predefinito: x.casa, riserva: x.fuori });
-  assert.deepEqual(x.g.stato().riservaEsclusa, ['scrittura', 'verifica', 'dal-vivo', 'sala-prova']);
+  assert.deepEqual(x.g.stato().riservaEsclusa, ['scrittura', 'verifica', 'dal-vivo', 'sala-prova', 'versioni']);
   await assert.rejects(x.gen(), (e: Error) => errore('servizio')(e) && /riserva non è stata usata/.test(e.message));
   assert.ok(x.s.viste.every((v) => v.corpo.model === 'casa'), 'nulla è uscito');
   x.g.scegli({ predefinito: 'comando', riserva: x.fuori });

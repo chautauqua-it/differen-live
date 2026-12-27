@@ -162,7 +162,7 @@
     select.value = scelto || '';
   }
 
-  var COMPITI = { scrittura: 'scrittura', verifica: 'verifica', 'dal-vivo': 'slide dal vivo', 'sala-prova': 'sala di prova' };
+  var COMPITI = { scrittura: 'scrittura', verifica: 'verifica', 'dal-vivo': 'slide dal vivo', 'sala-prova': 'sala di prova', versioni: 'versioni (durata, pubblico, lingua)' };
 
   function disegnaScelte() {
     var comando = stato.collegamenti.some(function (c) { return c.id === 'comando'; });
