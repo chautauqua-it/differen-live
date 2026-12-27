@@ -23,6 +23,7 @@ import type { AccessLog } from './accessLog.ts';
 import type { LlmProvider } from '../../copione/src/provider.ts';
 import type { GestoreModelli } from '../../copione/src/modelli/gestore.ts';
 import { creaImpostazioni, type Impostazioni } from './impostazioni.ts';
+import { creaVersioniApi, type VersioniApi } from './versioniApi.ts';
 import { loadParsedPresentation, percorsoFileMarchio } from './presentationContent.ts';
 import {
   LiveRegistry,
@@ -89,6 +90,8 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   /** Tempo massimo di una decisione/reazione nella sala di prova: default in security.ts, configurabile per i test. */
   provaTimeoutMs?: number;
   provaReazioneTimeoutMs?: number;
+  /** Cartella delle presentazioni (dove vivono gli `<id>.hype.md`): se c'è, abilita «Una storia, molte versioni» su /versioni/*; le versioni nascono lì accanto, mai altrove. */
+  cartellaPresentazioni?: string;
 }
 
 const VOTER_COOKIE = 'differen_live_voter';
@@ -298,10 +301,13 @@ export function createHttpServer(deps: HttpServerDeps): Server {
   };
   const sseHeartbeatMs = deps.sseHeartbeatMs ?? SSE_HEARTBEAT_MS;
   const impostazioni = deps.modelli && creaImpostazioni(deps.modelli, deps.adminKey);
+  const versioniApi =
+    deps.cartellaPresentazioni &&
+    creaVersioniApi({ presentations: deps.presentations, cartellaPresentazioni: deps.cartellaPresentazioni, modelli: deps.modelli, adminKey: deps.adminKey });
 
   return createServer((req, res) => {
     try {
-      handleRequest(req, res, deps, comandoLimiter, votoLimiter, domandaLimiters, sseHeartbeatMs, impostazioni);
+      handleRequest(req, res, deps, comandoLimiter, votoLimiter, domandaLimiters, sseHeartbeatMs, impostazioni, versioniApi);
     } catch (err) {
       sendInternalError(res, err);
     }
@@ -317,12 +323,18 @@ function handleRequest(
   domandaLimiters: { ip: RateLimiter; persona: RateLimiter },
   sseHeartbeatMs: number,
   impostazioni?: Impostazioni,
+  versioniApi?: VersioniApi,
 ): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
   const method = req.method ?? 'GET';
 
   if (impostazioni && /^\/impostazioni(\/|$)/.test(url.pathname)) {
     impostazioni(req, res, url.pathname).catch((err) => sendInternalError(res, err));
+    return;
+  }
+
+  if (versioniApi && /^\/versioni(\/|$)/.test(url.pathname)) {
+    versioniApi(req, res, url.pathname).catch((err) => sendInternalError(res, err));
     return;
   }
 

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>differen live! — Versioni</title>
+<link rel="stylesheet" href="/versioni/assets/versioni.css">
+</head>
+<body>
+<a class="salta" href="#contenuto">Vai al contenuto</a>
+<header>
+  <p class="marca">differen live!</p>
+  <button type="button" id="esci" class="piano" hidden>Esci</button>
+</header>
+<main id="contenuto" tabindex="-1">
+  <h1>Una storia, molte versioni</h1>
+  <p id="avviso" role="status" aria-live="polite"></p>
+
+  <form id="accesso" hidden>
+    <p>Per proporre e approvare una versione serve la chiave di amministrazione del servizio.</p>
+    <label for="accesso-chiave">Chiave di amministrazione</label>
+    <input id="accesso-chiave" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primario">Entra</button>
+  </form>
+
+  <div id="pannello" hidden>
+    <p class="intro">Presentazione: <strong id="titolo-presentazione">…</strong>. L'originale non cambia mai: questa pagina prepara una copia per durata, pubblico e lingua diversi.</p>
+
+    <section aria-labelledby="t-richiesta">
+      <h2 id="t-richiesta">Nuova proposta</h2>
+      <form id="richiesta">
+        <div class="riga"><label for="r-minuti">Durata (minuti)</label><input id="r-minuti" type="number" min="1" step="1" required></div>
+        <div class="riga"><label for="r-pubblico">Pubblico</label><input id="r-pubblico" type="text" maxlength="200" placeholder="es. consiglio comunale" required></div>
+        <div class="riga"><label for="r-lingua">Lingua</label><select id="r-lingua"><option value="it">Italiano</option><option value="en">Inglese</option></select></div>
+        <button type="submit" class="primario" id="r-invia">Proponi</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="t-proposta" id="sezione-proposta" hidden>
+      <h2 id="t-proposta">Proposta</h2>
+      <p id="proposta-riepilogo"></p>
+      <ul id="proposta-avvisi" class="avvisi"></ul>
+      <ul id="proposta-slide"></ul>
+      <div class="azioni">
+        <button type="button" id="approva" class="primario">Approva e scrivi il file</button>
+        <button type="button" id="approva-conferma" class="pericolo" hidden>Esiste già: sovrascrivi</button>
+      </div>
+      <p id="approva-esito" role="status" aria-live="polite"></p>
+    </section>
+  </div>
+</main>
+<script type="application/json" id="config">{"presentationId": __PRESENTATION_ID__}</script>
+<script src="/versioni/assets/versioni.js"></script>
+</body>
+</html>

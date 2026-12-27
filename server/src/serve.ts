@@ -63,7 +63,7 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   } catch (err) {
     throw err instanceof ModelloError ? new ConfigError(err.message) : err;
   }
-  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli };
+  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir };
 }
 
 export interface StartedServer {
