@@ -1,0 +1,11 @@
+{
+  "name": "@differen-live/client",
+  "version": "0.1.0",
+  "description": "Formato a blocchi, import/export Hype, renderer HTML statico",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "differen-live-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "differen live! — monorepo locale, fase 1 (prototipo)",
+  "workspaces": [
+    "client",
+    "server",
+    "copione"
+  ],
+  "scripts": {
+    "test": "node --test client/test/*.test.ts server/test/*.test.ts copione/test/*.test.ts",
+    "demo": "node scripts/demo.ts"
+  },
+  "license": "SEE LICENSE IN README.md"
+}

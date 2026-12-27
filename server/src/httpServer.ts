@@ -1,0 +1,514 @@
+// Wrapper HTTP minimo sulla logica di service.ts e live.ts. Nessun
+// framework esterno: solo node:http, per restare a zero dipendenze.
+//
+// Canale Live: scelto SSE (Server-Sent Events, sopra node:http) + POST
+// per i comandi, invece di WebSocket — vedi README "Canale Live" per la
+// motivazione (npm install senza accesso di rete in questo ambiente; SSE
+// basta perché il pubblico deve solo ricevere lo stato, non mandare dati
+// in tempo reale se non il voto, già coperto da un POST separato).
+//
+// Esposizione pubblica (vedi THREAT-MODEL.md): chiave di amministrazione
+// per creare sessioni/leggere il registro, limite di frequenza per IP su
+// voto/comando, corpo delle richieste con tetto di byte, intestazioni di
+// sicurezza su ogni risposta, nessuno stack trace nelle risposte di errore
+// (ogni eccezione inattesa diventa un 500 generico, loggato solo lato
+// server) e revoca del token di regia che chiude anche lo stream SSE già
+// aperto entro il prossimo heartbeat.
+
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { openLink, downloadMarkedPdf, lookupCopyCode, type DownloadPdfDeps } from './service.ts';
+import type { AccessLog } from './accessLog.ts';
+import { loadParsedPresentation } from './presentationContent.ts';
+import {
+  LiveRegistry,
+  TooManySessionsError,
+  applyLiveCommand,
+  generateRegiaToken,
+  generateVoterId,
+  type LiveCommand,
+} from './live.ts';
+import { encodeQrSvg, QrTooLongError } from './qr.ts';
+import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage } from './livePages.ts';
+import {
+  HTML_CSP,
+  NON_HTML_CSP,
+  RateLimiter,
+  genericErrorBody,
+  readJsonBodyLimited,
+  safeEqual,
+  securityHeaders,
+  clientIpFrom,
+} from './security.ts';
+
+export interface RateLimitConfig {
+  max: number;
+  windowMs: number;
+}
+
+export interface HttpServerDeps extends DownloadPdfDeps {
+  log: AccessLog;
+  liveRegistry: LiveRegistry;
+  /** Chiave di amministrazione: richiesta per creare sessioni Live e per /verifica-copia. */
+  adminKey: string;
+  /** Default: 30 richieste ogni 10s per IP. */
+  comandoRateLimit?: RateLimitConfig;
+  /** Default: 10 richieste ogni 10s per IP. */
+  votoRateLimit?: RateLimitConfig;
+  /** Default 20000ms: intervallo di heartbeat SSE (anche per rilevare una revoca su /regia). Configurabile per i test. */
+  sseHeartbeatMs?: number;
+}
+
+const VOTER_COOKIE = 'differen_live_voter';
+const LIVE_ASSETS = liveAssets();
+
+function withSecurity(csp: string, headers: Record<string, string> = {}): Record<string, string> {
+  return { ...securityHeaders(csp), ...headers };
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, withSecurity(NON_HTML_CSP, { 'content-type': 'application/json' }));
+  res.end(JSON.stringify(body));
+}
+
+function sendHtml(res: ServerResponse, status: number, html: string): void {
+  res.writeHead(status, withSecurity(HTML_CSP, { 'content-type': 'text/html; charset=utf-8' }));
+  res.end(html);
+}
+
+function sendInternalError(res: ServerResponse, err: unknown): void {
+  // Mai lo stack o il messaggio grezzo dell'eccezione al chiamante: solo un
+  // log lato server (stderr, non raggiunge la risposta HTTP).
+  console.error('[differen-live] errore interno:', err);
+  if (!res.headersSent) {
+    sendJson(res, 500, genericErrorBody());
+  } else {
+    res.end();
+  }
+}
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    if (key.length > 0) {
+      try {
+        out[key] = decodeURIComponent(value);
+      } catch {
+        out[key] = value;
+      }
+    }
+  }
+  return out;
+}
+
+function regiaTokenFrom(req: IncomingMessage, url: URL): string | undefined {
+  const header = req.headers['x-regia-token'];
+  if (typeof header === 'string' && header.length > 0) return header;
+  const fromQuery = url.searchParams.get('token');
+  return fromQuery ?? undefined;
+}
+
+function hasValidAdminKey(req: IncomingMessage, adminKey: string): boolean {
+  const header = req.headers['x-admin-key'];
+  return typeof header === 'string' && header.length > 0 && safeEqual(header, adminKey);
+}
+
+const SSE_HEARTBEAT_MS = 20000;
+
+export interface SseOptions {
+  /** Se presente, rivalutato a ogni scrittura: false chiude lo stream (es. token di regia revocato/scaduto). */
+  isStillAuthorized?: () => boolean;
+  heartbeatMs?: number;
+}
+
+/**
+ * SSE: headers comuni + primo invio, poi un evento a ogni 'change' della
+ * sessione, più un heartbeat periodico (commento SSE, nessun dato) perché
+ * un proxy/browser intermedio non chiuda una connessione idle. Robusta a
+ * disconnessione+riconnessione del client: ogni scrittura è guardata, e la
+ * pulizia (listener + timer) avviene una sola volta, sia su 'close' che su
+ * un eventuale 'error' della richiesta o della risposta. Se `isStillAuthorized`
+ * è passato (vista regia) e torna false, lo stream si chiude da solo entro
+ * il prossimo heartbeat: una revoca non lascia una connessione già aperta
+ * a ricevere comunque le slide/note.
+ */
+function startSse(
+  req: IncomingMessage,
+  res: ServerResponse,
+  session: { on(event: 'change', cb: () => void): unknown; off?(event: 'change', cb: () => void): unknown },
+  send: () => unknown,
+  options: SseOptions = {},
+): void {
+  req.socket.setNoDelay(true);
+  res.writeHead(200, withSecurity(NON_HTML_CSP, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache',
+    connection: 'keep-alive',
+  }));
+  let closed = false;
+  const safeWrite = (chunk: string) => {
+    if (closed || res.writableEnded || res.destroyed) return;
+    try {
+      res.write(chunk);
+    } catch {
+      // il client si e' disconnesso a meta' scrittura: la pulizia arriva da 'close'/'error'.
+    }
+  };
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(heartbeat);
+    (session as unknown as { removeListener(event: 'change', cb: () => void): unknown }).removeListener(
+      'change',
+      onChange,
+    );
+  };
+  const write = () => {
+    if (options.isStillAuthorized && !options.isStillAuthorized()) {
+      safeWrite(': token di regia non più valido, chiusura\n\n');
+      cleanup();
+      res.end();
+      return;
+    }
+    safeWrite(`data: ${JSON.stringify(send())}\n\n`);
+  };
+  write();
+  const onChange = () => write();
+  session.on('change', onChange);
+  const heartbeat = setInterval(write, options.heartbeatMs ?? SSE_HEARTBEAT_MS);
+  req.on('close', cleanup);
+  res.on('close', cleanup);
+  res.on('error', cleanup);
+}
+
+export function createHttpServer(deps: HttpServerDeps): Server {
+  const comandoLimit = deps.comandoRateLimit ?? { max: 30, windowMs: 10_000 };
+  const votoLimit = deps.votoRateLimit ?? { max: 10, windowMs: 10_000 };
+  const comandoLimiter = new RateLimiter(comandoLimit.max, comandoLimit.windowMs);
+  const votoLimiter = new RateLimiter(votoLimit.max, votoLimit.windowMs);
+  const sseHeartbeatMs = deps.sseHeartbeatMs ?? SSE_HEARTBEAT_MS;
+
+  return createServer((req, res) => {
+    try {
+      handleRequest(req, res, deps, comandoLimiter, votoLimiter, sseHeartbeatMs);
+    } catch (err) {
+      sendInternalError(res, err);
+    }
+  });
+}
+
+function handleRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  deps: HttpServerDeps,
+  comandoLimiter: RateLimiter,
+  votoLimiter: RateLimiter,
+  sseHeartbeatMs: number,
+): void {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const method = req.method ?? 'GET';
+
+  // --- Asset statici del canale Live (CSS/JS, CSP senza inline) -----------
+  const assetMatch = url.pathname.match(/^\/live\/assets\/([a-zA-Z0-9_.-]+)$/);
+  if (assetMatch && method === 'GET') {
+    const asset = LIVE_ASSETS[assetMatch[1]];
+    if (!asset) {
+      sendJson(res, 404, { ok: false, message: 'asset sconosciuto' });
+      return;
+    }
+    res.writeHead(200, withSecurity(NON_HTML_CSP, { 'content-type': asset.contentType }));
+    res.end(asset.body);
+    return;
+  }
+
+  // --- Vista e PDF marchiato -------------------------------------------
+  if (method === 'GET') {
+    const pdfMatch = url.pathname.match(/^\/p\/(.+)\/pdf$/);
+    if (pdfMatch) {
+      const token = decodeURIComponent(pdfMatch[1]);
+      const result = downloadMarkedPdf(token, deps);
+      if (result.status !== 200) {
+        sendJson(res, result.status, result.body);
+        return;
+      }
+      res.writeHead(200, withSecurity(NON_HTML_CSP, {
+        'content-type': 'application/pdf',
+        'content-disposition': `attachment; filename="${result.fileName}"`,
+        'content-length': String(result.pdf.length),
+      }));
+      res.end(result.pdf);
+      return;
+    }
+
+    // /verifica-copia espone dati personali (nome del destinatario): solo con la chiave di amministrazione.
+    const verifyMatch = url.pathname.match(/^\/verifica-copia\/(.+)$/);
+    if (verifyMatch) {
+      if (!hasValidAdminKey(req, deps.adminKey)) {
+        sendJson(res, 403, { ok: false, message: 'chiave di amministrazione mancante o non valida' });
+        return;
+      }
+      const code = decodeURIComponent(verifyMatch[1]);
+      const found = lookupCopyCode(code, deps.log);
+      if (!found) {
+        sendJson(res, 404, { ok: false, message: 'codice copia sconosciuto' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, ...found });
+      return;
+    }
+
+    const viewMatch = url.pathname.match(/^\/p\/(.+)$/);
+    if (viewMatch) {
+      const token = decodeURIComponent(viewMatch[1]);
+      const result = openLink(token, deps);
+      sendJson(res, result.status, result.body);
+      return;
+    }
+  }
+
+  // --- Pagine Live (schermo pubblico, relatore, voto) --------------------
+  const pageMatch = url.pathname.match(/^\/live\/([^/]+)\/(schermo|relatore|vota|qr-voto\.svg)$/);
+  if (pageMatch && method === 'GET') {
+    const presentationId = decodeURIComponent(pageMatch[1]);
+    const page = pageMatch[2];
+    const session = deps.liveRegistry.get(presentationId);
+
+    if (page === 'schermo') {
+      sendHtml(res, 200, renderScreenPage(presentationId));
+      return;
+    }
+
+    if (page === 'vota') {
+      sendHtml(res, 200, renderVotePage(presentationId));
+      return;
+    }
+
+    if (page === 'relatore') {
+      if (!session) {
+        sendHtml(res, 404, renderPresenterErrorPage('Nessuna sessione Live attiva per questa presentazione.'));
+        return;
+      }
+      const token = url.searchParams.get('token') ?? undefined;
+      if (!session.isRegiaToken(token)) {
+        sendHtml(res, 403, renderPresenterErrorPage('Token di regia mancante, scaduto, revocato o non valido.'));
+        return;
+      }
+      sendHtml(res, 200, renderPresenterPage(presentationId, token));
+      return;
+    }
+
+    if (page === 'qr-voto.svg') {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      const host = req.headers.host ?? 'localhost';
+      const voteUrl = `http://${host}/live/${encodeURIComponent(presentationId)}/voto`;
+      try {
+        const svg = encodeQrSvg(voteUrl);
+        res.writeHead(200, withSecurity(NON_HTML_CSP, { 'content-type': 'image/svg+xml' }));
+        res.end(svg);
+      } catch (err) {
+        if (err instanceof QrTooLongError) {
+          sendJson(res, 500, { ok: false, message: 'URL di voto troppo lungo per il QR' });
+          return;
+        }
+        throw err;
+      }
+      return;
+    }
+  }
+
+  // --- Canale Live -------------------------------------------------------
+  const liveMatch = url.pathname.match(/^\/live\/([^/]+)\/(sessione|comando|voto|eventi|regia|url-voto|revoca-regia)$/);
+  if (liveMatch) {
+    const presentationId = decodeURIComponent(liveMatch[1]);
+    const action = liveMatch[2];
+
+    if (method === 'POST' && action === 'sessione') {
+      // Creare una sessione pubblica è un'operazione di amministrazione:
+      // senza questa chiave, chiunque trovi l'URL potrebbe aprirne una.
+      if (!hasValidAdminKey(req, deps.adminKey)) {
+        sendJson(res, 403, { ok: false, message: 'chiave di amministrazione mancante o non valida' });
+        return;
+      }
+      const parsed = loadParsedPresentation(deps.presentations, presentationId);
+      if (!parsed || parsed.slides.length === 0) {
+        sendJson(res, 404, { ok: false, message: 'presentazione sconosciuta' });
+        return;
+      }
+      const regiaToken = generateRegiaToken();
+      try {
+        const session = deps.liveRegistry.create({ presentationId, slides: parsed.slides, regiaToken });
+        sendJson(res, 200, {
+          ok: true,
+          presentationId,
+          regiaToken,
+          regiaTokenExpiresAt: session.regiaTokenExpiresAt.toISOString(),
+          totalSlides: session.viewerSnapshot().totalSlides,
+        });
+      } catch (err) {
+        if (err instanceof TooManySessionsError) {
+          sendJson(res, 503, { ok: false, message: 'troppe sessioni Live attive, riprovare più tardi' });
+          return;
+        }
+        throw err;
+      }
+      return;
+    }
+
+    const session = deps.liveRegistry.get(presentationId);
+
+    if (method === 'POST' && action === 'revoca-regia') {
+      if (!hasValidAdminKey(req, deps.adminKey)) {
+        sendJson(res, 403, { ok: false, message: 'chiave di amministrazione mancante o non valida' });
+        return;
+      }
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      session.revokeRegiaToken();
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (method === 'POST' && action === 'comando') {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      if (!session.isRegiaToken(regiaTokenFrom(req, url))) {
+        sendJson(res, 403, { ok: false, message: 'token di regia mancante, scaduto, revocato o non valido' });
+        return;
+      }
+      const ip = clientIpFrom(req);
+      const limit = comandoLimiter.check(ip);
+      if (!limit.allowed) {
+        sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
+        return;
+      }
+      readJsonBodyLimited(req)
+        .then((bodyResult) => {
+          if (!bodyResult.ok) {
+            sendJson(res, bodyResult.reason === 'too-large' ? 413 : 400, {
+              ok: false,
+              message: bodyResult.reason === 'too-large' ? 'corpo della richiesta troppo grande' : 'JSON non valido',
+            });
+            return;
+          }
+          const result = applyLiveCommand(session, bodyResult.body as unknown as LiveCommand);
+          sendJson(res, result.ok ? 200 : 400, result);
+        })
+        .catch((err) => sendInternalError(res, err));
+      return;
+    }
+
+    if (method === 'POST' && action === 'voto') {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      const ip = clientIpFrom(req);
+      const limit = votoLimiter.check(ip);
+      if (!limit.allowed) {
+        sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
+        return;
+      }
+      readJsonBodyLimited(req)
+        .then((bodyResult) => {
+          if (!bodyResult.ok) {
+            sendJson(res, bodyResult.reason === 'too-large' ? 413 : 400, {
+              ok: false,
+              message: bodyResult.reason === 'too-large' ? 'corpo della richiesta troppo grande' : 'JSON non valido',
+            });
+            return;
+          }
+          const body = bodyResult.body;
+          const cookies = parseCookies(req.headers.cookie);
+          const fromCookie = cookies[VOTER_COOKIE];
+          const fromParam =
+            typeof body.elettore === 'string' && body.elettore.length > 0
+              ? body.elettore
+              : (url.searchParams.get('elettore') ?? undefined);
+          let voterId = fromCookie ?? fromParam;
+          let shouldSetCookie = false;
+          if (!voterId) {
+            voterId = generateVoterId();
+            shouldSetCookie = true;
+          }
+          if (shouldSetCookie) {
+            res.setHeader(
+              'set-cookie',
+              `${VOTER_COOKIE}=${voterId}; Path=/live/${encodeURIComponent(presentationId)}; HttpOnly; SameSite=Lax`,
+            );
+          }
+          const optionIndex = typeof body.opzione === 'number' ? body.opzione : Number(body.opzione);
+          const result = session.vote(voterId, optionIndex);
+          if (result === 'ok') {
+            sendJson(res, 200, { ok: true });
+          } else if (result === 'already-voted') {
+            sendJson(res, 409, { ok: false, message: 'hai già votato in questo sondaggio' });
+          } else if (result === 'no-open-poll') {
+            sendJson(res, 409, { ok: false, message: 'nessun sondaggio aperto al momento' });
+          } else if (result === 'poll-full') {
+            sendJson(res, 409, { ok: false, message: 'il sondaggio ha raggiunto il numero massimo di voti' });
+          } else {
+            sendJson(res, 400, { ok: false, message: 'opzione non valida' });
+          }
+        })
+        .catch((err) => sendInternalError(res, err));
+      return;
+    }
+
+    if (method === 'GET' && action === 'url-voto') {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      const host = req.headers.host ?? 'localhost';
+      sendJson(res, 200, { ok: true, url: `http://${host}/live/${encodeURIComponent(presentationId)}/voto` });
+      return;
+    }
+
+    if (method === 'GET' && action === 'eventi') {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      const cookies = parseCookies(req.headers.cookie);
+      if (!cookies[VOTER_COOKIE]) {
+        const voterId = url.searchParams.get('elettore') ?? generateVoterId();
+        res.setHeader(
+          'set-cookie',
+          `${VOTER_COOKIE}=${voterId}; Path=/live/${encodeURIComponent(presentationId)}; HttpOnly; SameSite=Lax`,
+        );
+      }
+      startSse(req, res, session, () => session.viewerSnapshot(), { heartbeatMs: sseHeartbeatMs });
+      return;
+    }
+
+    if (method === 'GET' && action === 'regia') {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      const token = regiaTokenFrom(req, url);
+      if (!session.isRegiaToken(token)) {
+        sendJson(res, 403, { ok: false, message: 'token di regia mancante, scaduto, revocato o non valido' });
+        return;
+      }
+      startSse(req, res, session, () => session.presenterSnapshot(), {
+        isStillAuthorized: () => session.isRegiaToken(token),
+        heartbeatMs: sseHeartbeatMs,
+      });
+      return;
+    }
+  }
+
+  sendJson(res, 404, { ok: false, message: 'non trovato' });
+}

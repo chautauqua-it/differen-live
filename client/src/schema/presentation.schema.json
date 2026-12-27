@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://differen.live/schema/presentation.schema.json",
+  "title": "differen live! — formato a blocchi",
+  "description": "Schema del formato interno a blocchi (fase 1). Deve restare in sincronia con client/src/schema/types.ts.",
+  "type": "object",
+  "required": ["formatVersion", "id", "title", "createdAt", "updatedAt", "slides"],
+  "additionalProperties": false,
+  "properties": {
+    "formatVersion": { "const": "0.1.0" },
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string" },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "slides": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/slide" }
+    },
+    "frontMatter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "theme": { "type": "string" },
+        "font": { "type": "string" },
+        "colors": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "slide": {
+      "type": "object",
+      "required": ["id", "blocks"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "blocks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/block" }
+        }
+      }
+    },
+    "block": {
+      "oneOf": [
+        { "$ref": "#/$defs/titleBlock" },
+        { "$ref": "#/$defs/textBlock" },
+        { "$ref": "#/$defs/mediaBlock" },
+        { "$ref": "#/$defs/codeBlock" },
+        { "$ref": "#/$defs/svgBlock" },
+        { "$ref": "#/$defs/liveDataBlock" },
+        { "$ref": "#/$defs/pollBlock" },
+        { "$ref": "#/$defs/speakerNotesBlock" }
+      ]
+    },
+    "titleBlock": {
+      "type": "object",
+      "required": ["id", "type", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "title" },
+        "text": { "type": "string" },
+        "level": { "enum": [1, 2, 3] }
+      }
+    },
+    "textBlock": {
+      "type": "object",
+      "required": ["id", "type", "markdown"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "text" },
+        "markdown": { "type": "string" }
+      }
+    },
+    "mediaBlock": {
+      "type": "object",
+      "required": ["id", "type", "kind", "url", "options"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "media" },
+        "kind": { "enum": ["image", "video"] },
+        "url": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "codeBlock": {
+      "type": "object",
+      "required": ["id", "type", "lang", "code"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "code" },
+        "lang": { "type": "string" },
+        "code": { "type": "string" }
+      }
+    },
+    "svgBlock": {
+      "type": "object",
+      "required": ["id", "type", "markup"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "svg" },
+        "markup": { "type": "string" }
+      }
+    },
+    "liveDataBlock": {
+      "type": "object",
+      "required": ["id", "type", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "live-data" },
+        "source": { "type": "string" },
+        "query": { "type": "string" },
+        "lastFetchedAt": { "type": "string", "format": "date-time" },
+        "fallbackValue": { "type": "string" }
+      }
+    },
+    "pollBlock": {
+      "type": "object",
+      "required": ["id", "type", "question", "options"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "poll" },
+        "question": { "type": "string" },
+        "options": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 2
+        }
+      }
+    },
+    "speakerNotesBlock": {
+      "type": "object",
+      "required": ["id", "type", "markdown"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "const": "speaker-notes" },
+        "markdown": { "type": "string" }
+      }
+    }
+  }
+}

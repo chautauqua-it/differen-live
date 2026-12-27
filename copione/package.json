@@ -1,0 +1,11 @@
+{
+  "name": "@differen-live/copione",
+  "version": "0.1.0",
+  "description": "Copione con il team di agenti: orchestratore multi-ruolo che costruisce una presentazione Hype a partire da una richiesta, con l'umano che interviene nella chat.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}

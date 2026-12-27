@@ -1,0 +1,66 @@
+# Unità systemd per differen live! (live.example.org), dietro nginx.
+#
+# Presupposti da adattare in fase di installazione (non eseguito da qui):
+#   - repo clonato in /opt/differen-live (WorkingDirectory sotto)
+#   - utente/gruppo dedicati "differen-live" già creati (useradd --system
+#     --no-create-home --shell /usr/sbin/nologin differen-live)
+#   - cartella dati /var/lib/differen-live creata e di proprietà di
+#     differen-live:differen-live (contiene revoche.json, aperture.jsonl e
+#     la sottocartella presentazioni/ con i file *.hype.md, sola lettura)
+#   - file /etc/differen-live/env (permessi 0600, root:differen-live o
+#     differen-live:differen-live) compilato a partire da
+#     differen-live.env.example — MAI il file di esempio in produzione
+#   - Node 22 raggiungibile dal percorso in ExecStart (su il server: Node
+#     22.23.2 già presente — adattare il percorso se non è in /usr/bin)
+#
+# MemoryDenyWriteExecute NON è impostato: V8 (il motore JS di Node) richiesta
+# pagine di memoria scrivibili-ed-eseguibili per il JIT, quindi questa
+# protezione romperebbe l'avvio di Node — non è un'omissione distratta.
+
+[Unit]
+Description=differen live! — canale Live (schermo/relatore/voto), live.example.org
+After=network.target
+Documentation=https://live.example.org/README (repo: README.md, THREAT-MODEL.md)
+
+[Service]
+Type=simple
+User=differen-live
+Group=differen-live
+WorkingDirectory=/opt/differen-live
+EnvironmentFile=/etc/differen-live/env
+ExecStart=/usr/bin/env node /opt/differen-live/server/src/serve.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+
+# --- Sandboxing --------------------------------------
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/differen-live
+
+# --- Indurimento aggiuntivo (ragionevole di default, non richiesto ma coerente) ---
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RemoveIPC=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+# --- Limiti di risorsa (richiesto: MemoryMax 256M) -------------------------
+MemoryMax=256M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target
