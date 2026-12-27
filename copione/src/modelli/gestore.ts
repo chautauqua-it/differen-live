@@ -384,6 +384,7 @@ export class GestoreModelli {
    */
   async prova(id: string, signal?: AbortSignal): Promise<EsitoProva> {
     const conf = this.archivio.leggi();
+    if (id !== COMANDO) this.trova(id, conf);
     const inizio = Date.now();
     const scadenza = AbortSignal.timeout(TIMEOUT_PROVA_MS);
     const insieme = signal ? AbortSignal.any([signal, scadenza]) : scadenza;

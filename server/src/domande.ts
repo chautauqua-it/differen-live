@@ -308,7 +308,7 @@ export class DomandeLive {
         const causa = err instanceof Error ? err.cause : undefined;
         const leggibile = err instanceof PropostaNonVerificataError ? err : causa instanceof ModelloError ? causa : undefined;
         // Il dettaglio tecnico (comando, stderr) resta nel log del server; la domanda non ci finisce.
-        if (!leggibile && p.stato === 'in-corso') {
+        if (!(err instanceof PropostaNonVerificataError) && p.stato === 'in-corso') {
           console.error('[differen-live] preparazione slide fallita:', err instanceof Error ? err.message : err);
         }
         this.concludi(p, 'errore', {

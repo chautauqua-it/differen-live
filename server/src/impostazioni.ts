@@ -91,7 +91,8 @@ export function creaImpostazioni(modelli: GestoreModelli, adminKey: string): Imp
         sendHtml(res, 200, pagina, { 'x-robots-tag': 'noindex' });
         return;
       }
-      const r = percorso.startsWith('/impostazioni/risorse/') ? risorse[percorso.slice('/impostazioni/risorse/'.length)] : undefined;
+      const nome = percorso.startsWith('/impostazioni/risorse/') ? percorso.slice('/impostazioni/risorse/'.length) : '';
+      const r = Object.hasOwn(risorse, nome) ? risorse[nome] : undefined;
       if (r) {
         res.writeHead(200, withSecurity(NON_HTML_CSP, { 'content-type': r.tipo }));
         res.end(r.corpo);
