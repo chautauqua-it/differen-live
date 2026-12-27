@@ -90,6 +90,11 @@ const STATUS_BADGE_HTML =
 const SHARED_ESCAPE_HTML_JS = escapeHtml.toString();
 const SHARED_RENDER_MARKDOWN_JS = renderInlineMarkdown.toString();
 
+// La CSP blocca `style="…"` nell'HTML inserito: le larghezze si applicano da script.
+const LARGHEZZE_JS = `function applicaLarghezze(el) {
+    Array.prototype.forEach.call(el.querySelectorAll('[data-larghezza]'), function (b) { b.style.width = b.dataset.larghezza + '%'; });
+  }`;
+
 function readConfigJs(): string {
   return `var cfg = JSON.parse(document.getElementById('dl-config').textContent);`;
 }
@@ -158,6 +163,7 @@ export function getScreenJs(): string {
   return `(function () {
   ${SHARED_ESCAPE_HTML_JS}
   ${SHARED_RENDER_MARKDOWN_JS}
+  ${LARGHEZZE_JS}
   ${readConfigJs()}
   var eventsPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/eventi';
   var qrPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/qr-voto.svg';
@@ -199,11 +205,12 @@ export function getScreenJs(): string {
       var pct = total > 0 ? Math.round((votes / total) * 100) : 0;
       return '<div class="dl-bar-row">' +
         '<div class="dl-bar-label"><span>' + escapeHtml(opt) + '</span><span>' + votes + ' (' + pct + '%)</span></div>' +
-        '<div class="dl-bar-track"><div class="dl-bar-fill" style="width:' + pct + '%"></div></div>' +
+        '<div class="dl-bar-track"><div class="dl-bar-fill" data-larghezza="' + pct + '"></div></div>' +
       '</div>';
     }).join('');
     if (!poll.open) rows += '<div class="dl-poll-closed-note">Sondaggio chiuso — risultati finali.</div>';
     resultsEl.innerHTML = rows;
+    applicaLarghezze(resultsEl);
   }
   ${sseConnectSnippet('eventsPath', 'onEvent')}
 })();
@@ -315,6 +322,7 @@ export function getRelatoreCss(): string {
 export function getRelatoreJs(): string {
   return `(function () {
   ${SHARED_ESCAPE_HTML_JS}
+  ${LARGHEZZE_JS}
   ${readConfigJs()}
   var comandoUrl = '/live/' + encodeURIComponent(cfg.presentationId) + '/comando';
   var regiaPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/regia?token=' + encodeURIComponent(cfg.regiaToken);
@@ -500,8 +508,9 @@ export function getRelatoreJs(): string {
         var votes = poll.votes[i] || 0;
         var pct = total > 0 ? Math.round((votes / total) * 100) : 0;
         return '<div class="dl-bar-row"><span>' + escapeHtml(opt) + ': ' + votes + ' (' + pct + '%)</span>' +
-          '<div class="dl-bar-track"><div class="dl-bar-fill" style="width:' + pct + '%"></div></div></div>';
+          '<div class="dl-bar-track"><div class="dl-bar-fill" data-larghezza="' + pct + '"></div></div></div>';
       }).join('');
+    applicaLarghezze(el);
   }
 
   function onEvent(snap) {
@@ -647,6 +656,7 @@ export function getVotaCss(): string {
 export function getVotaJs(): string {
   return `(function () {
   ${SHARED_ESCAPE_HTML_JS}
+  ${LARGHEZZE_JS}
   ${readConfigJs()}
   var eventsPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/eventi';
   var votoUrl = '/live/' + encodeURIComponent(cfg.presentationId) + '/voto';
@@ -670,11 +680,12 @@ export function getVotaJs(): string {
       var pct = total > 0 ? Math.round((votes / total) * 100) : 0;
       return '<div class="dl-bar-row">' +
         '<div class="dl-bar-label"><span>' + escapeHtml(opt) + '</span><span>' + votes + ' (' + pct + '%)</span></div>' +
-        '<div class="dl-bar-track"><div class="dl-bar-fill" style="width:' + pct + '%"></div></div>' +
+        '<div class="dl-bar-track"><div class="dl-bar-fill" data-larghezza="' + pct + '"></div></div>' +
       '</div>';
     }).join('');
     area.innerHTML = '<p class="dl-vote-question">' + escapeHtml(poll.question) + '</p>' +
       (note ? '<p class="dl-vote-confirm">' + note + '</p>' : '') + bars;
+    applicaLarghezze(area);
   }
 
   function renderBallot(poll) {

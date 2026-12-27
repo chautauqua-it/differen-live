@@ -287,3 +287,18 @@ test('Pagine Live: un client che si disconnette a metà non fa crashare la sessi
     secondController.abort();
   });
 });
+
+// --- Barre dei risultati: la CSP blocca gli stili scritti nell'HTML ---------
+
+test('Pagine Live: nessuno stile in linea negli asset e nelle pagine; le larghezze si impostano da script', async () => {
+  const { liveAssets, renderScreenPage, renderVotePage, renderPresenterPage } = await import('../src/livePages.ts');
+  const { HTML_CSP } = await import('../src/security.ts');
+  assert.match(HTML_CSP, /style-src 'self'(;|$)/);
+  const assets = liveAssets();
+  for (const [nome, a] of Object.entries(assets)) {
+    if (nome.endsWith('.js')) assert.doesNotMatch(a.body, /style=|setAttribute\(\s*['"]style/, `${nome} non scrive stili nell'HTML`);
+  }
+  for (const nome of ['schermo.js', 'relatore.js', 'vota.js']) assert.match(assets[nome].body, /data-larghezza="' \+ pct/);
+  assert.ok(Object.values(assets).some((a) => /\.style\.width = \w+\.dataset\.larghezza \+ '%'/.test(a.body)));
+  for (const html of [renderScreenPage('x'), renderVotePage('x'), renderPresenterPage('x', 't')]) assert.doesNotMatch(html, /\sstyle=/);
+});
