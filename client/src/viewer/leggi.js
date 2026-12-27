@@ -96,4 +96,101 @@
   }, { passive: true });
   stretto.addEventListener('change', mostra);
   mostra();
+
+  // --- «La presentazione che continua da sola»: domande dal link personale.
+  // Mai innerHTML con testo libero (domanda del destinatario, risposta del
+  // modello o di una persona): solo textContent, come nel resto del file.
+  if (mazzo.continua && mazzo.continua.disponibile) {
+    var T = mazzo.continuaTesti || {};
+    var box = document.getElementById('dl-continua');
+    box.hidden = false;
+    document.getElementById('dl-continua-titolo').textContent = T.titolo || 'Domande';
+    document.getElementById('dl-continua-sistema').textContent = T.sistema || '';
+    var testoEl = document.getElementById('dl-continua-testo');
+    testoEl.placeholder = T.placeholder || '';
+    document.getElementById('dl-continua-invia').textContent = T.invia || 'Invia';
+    var formEl = document.getElementById('dl-continua-form');
+    var messaggioEl = document.getElementById('dl-continua-messaggio');
+    var elencoEl = document.getElementById('dl-continua-elenco');
+    var domandaUrl = base + '/domanda';
+    var domandeUrl = base + '/domande';
+    var poller = null;
+
+    function creaEl(tag, testo, classe) {
+      var el = document.createElement(tag);
+      if (testo !== undefined) el.textContent = testo;
+      if (classe) el.className = classe;
+      return el;
+    }
+
+    function posta(url, corpo) {
+      return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo || {}) })
+        .then(function (r) { return r.json().catch(function () { return {}; }); });
+    }
+
+    function schedaDomanda(d) {
+      var li = creaEl('li');
+      li.appendChild(creaEl('div', d.testo, 'dl-continua-domanda'));
+      var testoRisposta = T.inAttesa || '…';
+      var serveGira = false;
+      if (d.rispostaPersona) {
+        testoRisposta = d.rispostaPersona.testo;
+      } else if (d.rispostaAutomatica) {
+        testoRisposta = d.rispostaAutomatica.testo;
+        serveGira = d.rispostaAutomatica.esito !== 'presente';
+      } else if (d.erroreTesto) {
+        testoRisposta = d.erroreTesto;
+        serveGira = true;
+      }
+      li.appendChild(creaEl('div', testoRisposta, 'dl-continua-risposta'));
+      if (d.girata) {
+        li.appendChild(creaEl('div', T.girataNota || '', 'dl-continua-risposta'));
+      } else if (serveGira) {
+        var azioni = creaEl('div', undefined, 'dl-continua-azioni');
+        var btnGira = creaEl('button', T.girare || 'Gira a chi presenta');
+        btnGira.type = 'button';
+        btnGira.addEventListener('click', function () { posta(domandaUrl + '/' + d.id + '/gira', {}).then(aggiorna); });
+        azioni.appendChild(btnGira);
+        li.appendChild(azioni);
+      } else if (!d.rispostaAutomatica && !d.rispostaPersona && !d.erroreTesto) {
+        var azioniAttesa = creaEl('div', undefined, 'dl-continua-azioni');
+        var btnAnnulla = creaEl('button', T.annulla || 'Annulla');
+        btnAnnulla.type = 'button';
+        btnAnnulla.addEventListener('click', function () { posta(domandaUrl + '/' + d.id + '/annulla', {}).then(aggiorna); });
+        azioniAttesa.appendChild(btnAnnulla);
+        li.appendChild(azioniAttesa);
+      }
+      return li;
+    }
+
+    function aggiorna() {
+      return fetch(domandeUrl).then(function (r) { return r.json(); }).then(function (d) {
+        if (!d || !d.ok) return;
+        var domande = d.domande || [];
+        elencoEl.textContent = '';
+        if (domande.length === 0) elencoEl.appendChild(creaEl('li', T.nessuna || '', 'dl-continua-risposta'));
+        domande.slice().reverse().forEach(function (dm) { elencoEl.appendChild(schedaDomanda(dm)); });
+        var inCorso = domande.some(function (dm) { return dm.stato === 'in-elaborazione'; });
+        if (inCorso && !poller) poller = setInterval(aggiorna, 3000);
+        if (!inCorso && poller) { clearInterval(poller); poller = null; }
+      }).catch(function () { /* la prossima apertura riprova */ });
+    }
+
+    formEl.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var testo = testoEl.value.trim();
+      if (!testo) return;
+      var btn = document.getElementById('dl-continua-invia');
+      btn.disabled = true;
+      messaggioEl.textContent = '';
+      posta(domandaUrl, { testo: testo }).then(function (r) {
+        btn.disabled = false;
+        if (!r || !r.ok) { messaggioEl.textContent = (r && r.message) || 'Errore, riprova.'; return; }
+        testoEl.value = '';
+        aggiorna();
+      }, function () { btn.disabled = false; messaggioEl.textContent = 'Connessione assente, riprova.'; });
+    });
+
+    aggiorna();
+  }
 })();

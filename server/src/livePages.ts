@@ -1024,10 +1024,66 @@ export function getLeggiCss(): string {
   .dl-leggi-avviso { margin: auto; max-width: 32rem; padding: 2rem; }
   .dl-leggi-avviso h1 { font-size: 1.7rem; margin: 0 0 0.6rem; }
   .dl-leggi-avviso p { color: var(--muted); font-size: 1.1rem; line-height: 1.5; margin: 0; }
+  .dl-continua { margin: 0.8rem 0.8rem 0; padding: 0.9rem; background: var(--panel); border-radius: 0.6rem; }
+  .dl-continua h1 { font-size: 1.1rem; margin: 0 0 0.3rem; }
+  .dl-continua-sistema { color: var(--muted); font-size: 0.8rem; margin: 0 0 0.6rem; }
+  .dl-continua form { display: flex; gap: 0.5rem; }
+  .dl-continua textarea { flex: 1; min-height: 3.2rem; padding: 0.6rem; border-radius: 0.5rem; border: 1px solid var(--muted); background: var(--bg); color: var(--fg); font: inherit; resize: vertical; }
+  .dl-continua button { min-height: 2.8rem; padding: 0 1rem; border-radius: 0.5rem; border: none; background: var(--accent); color: var(--su-accent); font-weight: 600; }
+  .dl-continua-messaggio { min-height: 1.2em; color: var(--muted); font-size: 0.9rem; margin: 0.4rem 0 0; }
+  #dl-continua-elenco { list-style: none; margin: 0.8rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+  #dl-continua-elenco li { background: var(--bg); border-radius: 0.5rem; padding: 0.6rem 0.8rem; }
+  .dl-continua-domanda { font-weight: 600; }
+  .dl-continua-risposta { white-space: pre-line; margin-top: 0.3rem; }
+  .dl-continua-azioni { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+  .dl-continua-azioni button { min-height: 2.4rem; padding: 0 0.8rem; border-radius: 0.4rem; border: 1px solid var(--muted); background: transparent; color: var(--fg); font-size: 0.9rem; }
 `;
 }
 
-export function renderLetturaPage(mazzo: MazzoPubblico): string {
+export interface ContinuaPagina {
+  disponibile: boolean;
+}
+
+interface TestiContinua {
+  titolo: string;
+  placeholder: string;
+  invia: string;
+  nessuna: string;
+  girare: string;
+  annulla: string;
+  sistema: string;
+  inAttesa: string;
+  girataNota: string;
+}
+
+const TESTI_CONTINUA: Record<'it' | 'en', TestiContinua> = {
+  it: {
+    titolo: 'Hai una domanda?',
+    placeholder: 'Scrivi la tua domanda',
+    invia: 'Invia',
+    nessuna: 'Nessuna domanda ancora.',
+    girare: 'Gira a chi presenta',
+    annulla: 'Annulla',
+    sistema: 'Risponde un sistema automatico, solo con i contenuti approvati di questa presentazione.',
+    inAttesa: 'Sto cercando la risposta…',
+    girataNota: 'Girata a chi presenta: ti risponderà qui.',
+  },
+  en: {
+    titolo: 'Have a question?',
+    placeholder: 'Write your question',
+    invia: 'Send',
+    nessuna: 'No questions yet.',
+    girare: 'Send to the presenter',
+    annulla: 'Cancel',
+    sistema: "An automated system answers, using only this presentation's approved content.",
+    inAttesa: 'Looking for the answer…',
+    girataNota: "Sent to the presenter: you'll see the answer here.",
+  },
+};
+
+export function renderLetturaPage(mazzo: MazzoPubblico, opzioni: { continua?: ContinuaPagina; lingua?: 'it' | 'en' } = {}): string {
+  const continua = opzioni.continua ?? { disponibile: false };
+  const lingua = opzioni.lingua ?? 'it';
   return `<!DOCTYPE html>
 <html lang="it">
 <head>
@@ -1041,6 +1097,16 @@ export function renderLetturaPage(mazzo: MazzoPubblico): string {
 <main class="dl-leggi-palco" id="dl-palco" hidden></main>
 <div class="dl-leggi-mappa" id="dl-mappa" hidden></div>
 <div class="dl-lettura dl-leggi-testo" id="dl-lettura" hidden></div>
+<section class="dl-continua" id="dl-continua" hidden aria-label="Domande">
+  <h1 id="dl-continua-titolo"></h1>
+  <p class="dl-continua-sistema" id="dl-continua-sistema"></p>
+  <form id="dl-continua-form">
+    <textarea id="dl-continua-testo" maxlength="300"></textarea>
+    <button type="submit" id="dl-continua-invia"></button>
+  </form>
+  <p class="dl-continua-messaggio" id="dl-continua-messaggio" role="status" aria-live="polite"></p>
+  <ul id="dl-continua-elenco"></ul>
+</section>
 <nav class="dl-barra-comandi" aria-label="Comandi">
   <button id="dl-prima" aria-label="Slide precedente">⟵</button>
   <button id="dl-dopo" aria-label="Slide successiva">⟶</button>
@@ -1048,7 +1114,7 @@ export function renderLetturaPage(mazzo: MazzoPubblico): string {
   <button id="dl-insieme" hidden>Vista d’insieme</button>
   <a id="dl-pdf">Scarica PDF</a>
 </nav>
-<script type="application/json" id="dl-config">${embedJson(mazzo)}</script>
+<script type="application/json" id="dl-config">${embedJson({ ...mazzo, lingua, continua, continuaTesti: TESTI_CONTINUA[lingua] })}</script>
 <script src="/live/assets/palco.js"></script>
 <script src="/live/assets/leggi.js"></script>
 </body>
