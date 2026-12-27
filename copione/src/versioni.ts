@@ -65,6 +65,25 @@ export function improntaOriginale(markdown: string): string {
 /** Nomi di direttiva la cui alternativa statica (il blocco che segue) è dato, mai testo libero. */
 const DIRETTIVE_CON_DATO_PROTETTO = new Set(['sinottico', 'numeri', 'barre', 'linea', 'tappe', 'passi', 'tela']);
 
+/** Una riga di tabella Markdown pipe, e la riga di separazione che la rivela (es. "| --- | ---: |"). */
+const RIGA_TABELLA_RE = /^\s*\|.+\|\s*$/;
+const RIGA_SEPARATORE_TABELLA_RE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
+
+/**
+ * Vero se il blocco di testo contiene una tabella Markdown, dichiarata o
+ * no da una direttiva. Scoperto con una prova reale (27/12/2026): una
+ * tabella SENZA una direttiva widget davanti (quindi non vista come «dato
+ * di un widget») veniva mandata al modello come testo libero, che l'ha
+ * riassunta in una frase — numeri corretti ma la tabella è sparita. Il
+ * requisito è che ogni tabella resti intatta, non solo quelle dei widget:
+ * si protegge l'intero blocco appena contiene una riga di separazione di
+ * tabella, indipendentemente dalla direttiva.
+ */
+function contieneTabella(markdown: string): boolean {
+  const righe = markdown.split('\n');
+  return righe.some((r, i) => RIGA_SEPARATORE_TABELLA_RE.test(r) && RIGA_TABELLA_RE.test(righe[i - 1] ?? ''));
+}
+
 /** Vero se il blocco all'indice `i` non va mai toccato dal modello né riscritto. */
 function bloccoProtetto(blocks: Block[], i: number): boolean {
   const b = blocks[i];
@@ -74,6 +93,7 @@ function bloccoProtetto(blocks: Block[], i: number): boolean {
   if (b.type === 'text') {
     const prec = blocks[i - 1];
     if (prec?.type === 'direttiva' && DIRETTIVE_CON_DATO_PROTETTO.has(prec.nome)) return true;
+    if (contieneTabella(b.markdown)) return true;
   }
   return false;
 }

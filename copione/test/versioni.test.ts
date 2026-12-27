@@ -283,6 +283,49 @@ test('un file che non è una versione generata: nessuna direttiva, nessun falso 
   assert.equal(stato.aggiornata, true);
 });
 
+test('difetto evitato (trovato con GPT vero il 27/12): una tabella SENZA direttiva widget resta intatta, mai riassunta dal modello', async () => {
+  const markdownConTabellaSemplice = `---
+title: "x"
+---
+
+# Apertura
+
+Benvenuti.
+
+---
+
+# Quanto costa
+
+| Voce | 2025 | 2026 |
+| --- | ---: | ---: |
+| Manutenzione | € 62.000 | € 58.500 |
+| **Totale** | **€ 157.400** | **€ 149.600** |
+
+---
+
+# Conclusione
+
+Grazie.`;
+  const p = importHype(markdownConTabellaSemplice, 'x', 'x');
+  const analisi = analizzaPresentazione(p);
+  assert.equal(analisi[1].haContenutoFisso, true, 'una tabella senza direttiva conta comunque come contenuto fisso');
+  assert.equal(analisi[1].testoModificabile, '', 'la tabella non è testo modificabile: non va data al modello');
+
+  // Anche se il modello (finto, qui) provasse a riassumerla, non avrebbe materiale da riscrivere per quella slide:
+  // il codice ricostruisce comunque il blocco originale, byte per byte.
+  const bozza = {
+    slide: [
+      { numero: 1, esito: 'tenuta', titolo: 'Welcome', testo: 'Welcome.', motivo: 'x' },
+      { numero: 2, esito: 'tenuta', titolo: 'What it costs', testo: '', motivo: 'x' },
+      { numero: 3, esito: 'tenuta', titolo: 'Thanks', testo: 'Thanks.', motivo: 'x' },
+    ],
+  };
+  const proposta = await proponiVersione({ presentazione: p, markdownOriginale: markdownConTabellaSemplice, richiesta: richiesta({ durataMinuti: 60, lingua: 'en' }), provider: new Copione([bozza]) });
+  const finale = costruisciPresentazioneVersione(p, proposta);
+  const md = exportHype(finale);
+  assert.match(md, /\| \*\*Totale\*\* \| \*\*€ 157\.400\*\* \| \*\*€ 149\.600\*\* \|/, 'la tabella resta identica, nessun numero riscritto o perso');
+});
+
 test('stimaDurataSecondi: una regola dichiarata, non un numero a caso; più testo, più secondi', () => {
   const corta = analizzaPresentazione(importHype('---\ntitle: "x"\n---\n\n# T\n\nPoco testo.', 'x', 'x'));
   const lunga = analizzaPresentazione(
