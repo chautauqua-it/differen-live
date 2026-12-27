@@ -53,7 +53,8 @@ export function verifySignedLink(secret: string, token: string): VerifyResult {
     return { ok: false, reason: 'malformed' };
   }
 
-  if (payload.expiresAt && Date.parse(payload.expiresAt) < Date.now()) {
+  // Una scadenza illeggibile vale come scaduta, non come assente.
+  if (payload.expiresAt && !(Date.parse(payload.expiresAt) >= Date.now())) {
     return { ok: false, reason: 'expired' };
   }
 

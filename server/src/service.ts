@@ -177,17 +177,11 @@ export function lookupCopyCode(code: string, log: AccessLog): CopyCodeLookupResu
   const trimmed = code.trim();
   if (trimmed.length === 0) return undefined;
 
-  const matches = log
-    .readAll()
-    .filter(
-      (entry): entry is AccessLogEntry & { copyCode: string } =>
-        entry.type === 'pdf' && entry.result === 'opened' && typeof entry.copyCode === 'string',
-    )
-    .filter((entry) => entry.copyCode === trimmed || entry.copyCode.startsWith(trimmed.toLowerCase()));
-
-  if (matches.length === 0) return undefined;
-
-  matches.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const best = matches[0];
-  return { recipientId: best.recipientId, presentationId: best.presentationId, at: best.at };
+  let best: AccessLogEntry | undefined;
+  for (const entry of log.entries()) {
+    if (entry.type !== 'pdf' || entry.result !== 'opened' || typeof entry.copyCode !== 'string') continue;
+    if (entry.copyCode !== trimmed && !entry.copyCode.startsWith(trimmed.toLowerCase())) continue;
+    if (!best || Date.parse(entry.at) > Date.parse(best.at)) best = entry;
+  }
+  return best && { recipientId: best.recipientId, presentationId: best.presentationId, at: best.at };
 }
