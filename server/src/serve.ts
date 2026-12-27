@@ -15,6 +15,8 @@ import { LiveRegistry } from './live.ts';
 import { createHttpServer, type HttpServerDeps } from './httpServer.ts';
 import { requireHmacSecret, requireAdminKey, ConfigError } from './security.ts';
 import { createProviderFromEnv } from '../../copione/src/provider.ts';
+import { gestoreDaAmbiente } from '../../copione/src/modelli/gestore.ts';
+import { ModelloError } from '../../copione/src/modelli/rete.ts';
 import type { Server } from 'node:http';
 
 /** Hard-coded: mai configurabile da env. L'esposizione pubblica passa da nginx, non da questo processo. */
@@ -51,7 +53,14 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   const liveRegistry = new LiveRegistry();
   // Senza un comando dichiarato la preparazione delle slide resta spenta (il provider finto serve solo ai test).
   const domandaProvider = env.COPIONE_LLM_CMD?.trim() ? createProviderFromEnv(env) : undefined;
-  return { secret, adminKey, store, log, presentations, liveRegistry, domandaProvider };
+  // Questo è il servizio esposto: per i modelli vale la rete più stretta, salvo scelta esplicita.
+  let modelli;
+  try {
+    modelli = gestoreDaAmbiente(env, 'pubblica', config.dataDir);
+  } catch (err) {
+    throw err instanceof ModelloError ? new ConfigError(err.message) : err;
+  }
+  return { secret, adminKey, store, log, presentations, liveRegistry, domandaProvider, modelli };
 }
 
 export interface StartedServer {

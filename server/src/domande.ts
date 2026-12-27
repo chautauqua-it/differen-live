@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Marchio } from '../../client/src/brand/marchio.ts';
 import type { LlmProvider } from '../../copione/src/provider.ts';
+import { ModelloError } from '../../copione/src/modelli/rete.ts';
 import {
   PropostaNonVerificataError,
   preparaSlideDaDomanda,
@@ -193,7 +194,7 @@ export class DomandeLive {
     return {
       aperte: this.aperte,
       moderazione: this.moderazione,
-      preparazioneDisponibile: this.params.provider !== undefined,
+      preparazioneDisponibile: this.modelloDisponibile(),
       elenco: this.ordinate().map((d) => ({
         id: d.id,
         testo: d.testo,
@@ -257,10 +258,15 @@ export class DomandeLive {
     return this.avvia(d, p.slide?.esito === 'presente' ? p.slide : undefined);
   }
 
+  private modelloDisponibile(): boolean {
+    const p = this.params.provider;
+    return p !== undefined && (p.disponibile?.() ?? true);
+  }
+
   private avvia(d: Domanda, precedente?: SlideProposta): Esito {
     const provider = this.params.provider;
     if (this.chiusa) return { ok: false, message: 'la sessione è chiusa' };
-    if (!provider) return { ok: false, message: 'preparazione non disponibile: nessun modello configurato su questo servizio' };
+    if (!provider || !this.modelloDisponibile()) return { ok: false, message: 'preparazione non disponibile: nessun modello configurato su questo servizio' };
     if (this.proposta?.stato === 'in-corso') return { ok: false, message: 'una slide è già in preparazione: attendi o annulla' };
     if (preparazioniInCorso >= MAX_PREPARAZIONI_INSIEME) {
       return { ok: false, message: 'troppe slide in preparazione su questo servizio, riprova tra poco' };
@@ -298,13 +304,15 @@ export class DomandeLive {
     }).then(
       (slide) => this.concludi(p, 'pronta', { slide }),
       (err: unknown) => {
-        const leggibile = err instanceof PropostaNonVerificataError;
+        // Gli errori dei modelli sono scritti per essere letti e non contengono mai la chiave.
+        const causa = err instanceof Error ? err.cause : undefined;
+        const leggibile = err instanceof PropostaNonVerificataError ? err : causa instanceof ModelloError ? causa : undefined;
         // Il dettaglio tecnico (comando, stderr) resta nel log del server; la domanda non ci finisce.
         if (!leggibile && p.stato === 'in-corso') {
           console.error('[differen-live] preparazione slide fallita:', err instanceof Error ? err.message : err);
         }
         this.concludi(p, 'errore', {
-          errore: leggibile ? err.message : 'Il modello non ha risposto in modo utilizzabile. Riprova o rispondi a voce.',
+          errore: leggibile ? leggibile.message : 'Il modello non ha risposto in modo utilizzabile. Riprova o rispondi a voce.',
         });
       },
     );

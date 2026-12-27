@@ -5,10 +5,13 @@
 //
 // Uso: node scripts/demo.ts [porta] [esempio]   (default: 4173, parco-fiumelento)
 //
-// Per provare «dalla domanda alla slide»:
+// I modelli si collegano dal pannello Impostazioni › Modelli, stampato all'avvio.
+// Con DIFFEREN_LIVE_MODELLI_SECRET e DIFFEREN_LIVE_DATA_DIR le chiavi restano
+// anche al riavvio; senza, valgono solo per questa prova. In alternativa:
 //   COPIONE_LLM_CMD=$PWD/copione/scripts/llm-claude.sh node scripts/demo.ts 4173 biblioteca-quartiere
-// Senza COPIONE_LLM_CMD le domande funzionano, «Prepara slide» resta spento.
+// Senza alcun modello le domande funzionano, «Prepara slide» resta spento.
 
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -20,7 +23,7 @@ import { FilePresentationSource, loadParsedPresentation } from '../server/src/pr
 import { LiveRegistry, generateRegiaToken } from '../server/src/live.ts';
 import { createSignedLink } from '../server/src/links.ts';
 import { createHttpServer } from '../server/src/httpServer.ts';
-import { createProviderFromEnv } from '../copione/src/provider.ts';
+import { gestoreDaAmbiente } from '../copione/src/modelli/gestore.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const examplesDir = join(__dirname, '..', 'examples');
@@ -31,6 +34,13 @@ const esempio = process.argv[3] ?? 'parco-fiumelento';
 const presentationId = esempio;
 
 const dir = mkdtempSync(join(tmpdir(), 'differen-live-demo-'));
+// Solo sul proprio computer: qui la rete locale è ammessa.
+const modelli = gestoreDaAmbiente(
+  // Il segreto casuale vale solo con la cartella temporanea: altrove renderebbe illeggibili le chiavi al riavvio.
+  process.env.DIFFEREN_LIVE_DATA_DIR ? process.env : { DIFFEREN_LIVE_MODELLI_SECRET: randomBytes(32).toString('hex'), ...process.env },
+  'locale',
+  process.env.DIFFEREN_LIVE_DATA_DIR ?? dir,
+)!;
 const store = new RevocationStore(join(dir, 'revoche.json'));
 const log = new AccessLog(join(dir, 'aperture.jsonl'));
 // examples/<esempio>.hype.md -> presentazione <esempio>, per questa prova locale.
@@ -55,15 +65,17 @@ liveRegistry.create({
   colori: parsed.colori,
   marchio: parsed.marchio,
   regiaToken,
-  domandaProvider: process.env.COPIONE_LLM_CMD ? createProviderFromEnv() : undefined,
+  domandaProvider: modelli.fornitore('dal-vivo', presentationId),
 });
 
-// Chiave di amministrazione SOLO per questa demo locale (non la stessa logica
-// di produzione: vedi server/src/serve.ts e server/src/security.ts per i
-// requisiti reali su segreto HMAC e chiave admin quando esposto in pubblico).
+// Segreto dei link SOLO per questa demo locale; la chiave di amministrazione
+// cambia a ogni avvio, perché apre anche il pannello dei modelli. Requisiti
+// reali in pubblico: server/src/serve.ts e server/src/security.ts.
+const adminKey = randomBytes(12).toString('base64url');
 const server = createHttpServer({
   secret: 'solo-demo-locale',
-  adminKey: 'solo-demo-locale-chiave-admin',
+  adminKey,
+  modelli,
   store,
   log,
   presentations,
@@ -79,6 +91,7 @@ server.listen(port, host, () => {
   console.log(`  Voto e domande:    ${base}/live/${presentationId}/vota`);
   const link = createSignedLink('solo-demo-locale', { presentationId, recipientId: 'prova', recipientName: 'Persona di prova', issuedAt: new Date().toISOString() });
   console.log(`  Link personale:    ${base}/p/${link}`);
+  console.log(`  Modelli:           ${base}/impostazioni/modelli   (chiave: ${adminKey})`);
   console.log('');
   console.log('Ctrl+C per fermare. Dati temporanei in:', dir);
 });

@@ -21,6 +21,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { openLink, presentazioneDelLink, downloadMarkedPdf, lookupCopyCode, type DownloadPdfDeps } from './service.ts';
 import type { AccessLog } from './accessLog.ts';
 import type { LlmProvider } from '../../copione/src/provider.ts';
+import type { GestoreModelli } from '../../copione/src/modelli/gestore.ts';
+import { creaImpostazioni, type Impostazioni } from './impostazioni.ts';
 import { loadParsedPresentation, percorsoFileMarchio } from './presentationContent.ts';
 import {
   LiveRegistry,
@@ -62,6 +64,8 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   votoRateLimit?: RateLimitConfig;
   /** Modello per «dalla domanda alla slide»; se manca, il pubblico può comunque fare e votare domande. */
   domandaProvider?: LlmProvider;
+  /** Impostazioni › Modelli. Se c'è, decide lui il modello delle slide dal vivo, al posto di `domandaProvider`. */
+  modelli?: GestoreModelli;
   /** Default 45000ms: tempo massimo per preparare una slide. */
   preparazioneTimeoutMs?: number;
   /** Default: 60 richieste ogni 10s per IP (una sala intera può avere un solo IP). */
@@ -75,16 +79,16 @@ export interface HttpServerDeps extends DownloadPdfDeps {
 const VOTER_COOKIE = 'differen_live_voter';
 const LIVE_ASSETS = liveAssets();
 
-function withSecurity(csp: string, headers: Record<string, string> = {}): Record<string, string> {
+export function withSecurity(csp: string, headers: Record<string, string> = {}): Record<string, string> {
   return { ...securityHeaders(csp), ...headers };
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, withSecurity(NON_HTML_CSP, { 'content-type': 'application/json' }));
   res.end(JSON.stringify(body));
 }
 
-function sendHtml(res: ServerResponse, status: number, html: string, extra: Record<string, string> = {}): void {
+export function sendHtml(res: ServerResponse, status: number, html: string, extra: Record<string, string> = {}): void {
   res.writeHead(status, withSecurity(HTML_CSP, { 'content-type': 'text/html; charset=utf-8', ...extra }));
   res.end(html);
 }
@@ -100,7 +104,7 @@ function sendInternalError(res: ServerResponse, err: unknown): void {
   }
 }
 
-function parseCookies(header: string | undefined): Record<string, string> {
+export function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!header) return out;
   for (const part of header.split(';')) {
@@ -277,10 +281,11 @@ export function createHttpServer(deps: HttpServerDeps): Server {
     persona: new RateLimiter(domandaPersona.max, domandaPersona.windowMs),
   };
   const sseHeartbeatMs = deps.sseHeartbeatMs ?? SSE_HEARTBEAT_MS;
+  const impostazioni = deps.modelli && creaImpostazioni(deps.modelli, deps.adminKey);
 
   return createServer((req, res) => {
     try {
-      handleRequest(req, res, deps, comandoLimiter, votoLimiter, domandaLimiters, sseHeartbeatMs);
+      handleRequest(req, res, deps, comandoLimiter, votoLimiter, domandaLimiters, sseHeartbeatMs, impostazioni);
     } catch (err) {
       sendInternalError(res, err);
     }
@@ -295,9 +300,15 @@ function handleRequest(
   votoLimiter: RateLimiter,
   domandaLimiters: { ip: RateLimiter; persona: RateLimiter },
   sseHeartbeatMs: number,
+  impostazioni?: Impostazioni,
 ): void {
   const url = new URL(req.url ?? '/', 'http://localhost');
   const method = req.method ?? 'GET';
+
+  if (impostazioni && /^\/impostazioni(\/|$)/.test(url.pathname)) {
+    impostazioni(req, res, url.pathname).catch((err) => sendInternalError(res, err));
+    return;
+  }
 
   // --- Asset statici del canale Live (CSS/JS, CSP senza inline) -----------
   const assetMatch = url.pathname.match(/^\/live\/assets\/([a-zA-Z0-9_.-]+)$/);
@@ -482,7 +493,7 @@ function handleRequest(
           slides: parsed.slides,
           title: parsed.title,
           regiaToken,
-          domandaProvider: deps.domandaProvider,
+          domandaProvider: deps.modelli?.fornitore('dal-vivo', presentationId) ?? deps.domandaProvider,
           preparazioneTimeoutMs: deps.preparazioneTimeoutMs,
           colori: parsed.colori,
           marchio: parsed.marchio,

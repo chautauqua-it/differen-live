@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>differen live! — Modelli</title>
+<link rel="stylesheet" href="/impostazioni/risorse/modelli.css">
+</head>
+<body>
+<a class="salta" href="#contenuto">Vai al contenuto</a>
+<header>
+  <p class="marca">differen live!</p>
+  <button type="button" id="esci" class="piano" hidden>Esci</button>
+</header>
+<main id="contenuto" tabindex="-1">
+  <h1>Modelli</h1>
+  <p id="avviso" role="status" aria-live="polite"></p>
+
+  <form id="accesso" hidden>
+    <p>Per vedere e cambiare i modelli serve la chiave di amministrazione del servizio.</p>
+    <label for="accesso-chiave">Chiave di amministrazione</label>
+    <input id="accesso-chiave" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primario">Entra</button>
+  </form>
+
+  <div id="pannello" hidden>
+    <p class="intro" id="intro"></p>
+
+    <section aria-labelledby="t-collegamenti">
+      <div class="testata">
+        <h2 id="t-collegamenti">Collegamenti</h2>
+        <button type="button" id="aggiungi" class="primario">Aggiungi modello</button>
+      </div>
+      <ul id="elenco"></ul>
+    </section>
+
+    <section aria-labelledby="t-scelte">
+      <h2 id="t-scelte">Chi fa che cosa</h2>
+      <form id="scelte">
+        <div class="riga"><label for="s-predefinito">Predefinito</label><select id="s-predefinito"></select></div>
+        <div class="riga"><label for="s-scrittura">Scrittura</label><select id="s-scrittura"></select></div>
+        <div class="riga"><label for="s-verifica">Verifica</label><select id="s-verifica"></select></div>
+        <div class="riga"><label for="s-dal-vivo">Slide dal vivo</label><select id="s-dal-vivo"></select></div>
+        <div class="riga"><label for="s-riserva">Riserva</label><select id="s-riserva" aria-describedby="nota-riserva"></select></div>
+        <p class="nota" id="nota-riserva"></p>
+        <button type="submit" class="primario">Salva le scelte</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="t-limiti">
+      <h2 id="t-limiti">Limiti</h2>
+      <form id="limiti">
+        <fieldset>
+          <legend>Fornitori ammessi</legend>
+          <label class="opzione"><input type="radio" name="ammessi" value="tutti"> Tutti</label>
+          <label class="opzione"><input type="radio" name="ammessi" value="casa"> Solo modelli che restano in casa</label>
+          <label class="opzione"><input type="radio" name="ammessi" value="elenco"> Solo questi</label>
+          <div id="ammessi-dettaglio" hidden>
+            <label for="ammessi-host">Un indirizzo per riga, per esempio api.openai.com</label>
+            <textarea id="ammessi-host" rows="3" spellcheck="false" autocapitalize="off"></textarea>
+            <label class="opzione"><input type="checkbox" id="ammessi-casa"> Anche i modelli che restano in casa</label>
+            <label class="opzione"><input type="checkbox" id="ammessi-comando"> Anche il comando del server</label>
+          </div>
+        </fieldset>
+        <label for="tetto">Tetto di token per presentazione</label>
+        <input id="tetto" type="number" min="1" step="1" inputmode="numeric" placeholder="Nessun tetto" aria-describedby="nota-tetto">
+        <p class="nota" id="nota-tetto">Vale solo con i fornitori che dichiarano i consumi. Si controlla prima di ogni richiesta, quindi l’ultima può superarlo di poco.</p>
+        <button type="submit" class="primario">Salva i limiti</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="t-consumi">
+      <h2 id="t-consumi">Consumi</h2>
+      <div id="consumi"></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="scheda" aria-labelledby="t-scheda">
+  <form id="collegamento" novalidate>
+    <h2 id="t-scheda">Nuovo modello</h2>
+    <label for="c-tipo">Tipo</label>
+    <select id="c-tipo" aria-describedby="nota-tipo"></select>
+    <p class="nota" id="nota-tipo"></p>
+    <label for="c-nome">Nome</label>
+    <input id="c-nome" maxlength="60" autocomplete="off" placeholder="Per riconoscerlo nell’elenco">
+    <label for="c-indirizzo">Indirizzo</label>
+    <input id="c-indirizzo" type="url" inputmode="url" autocomplete="off" spellcheck="false" autocapitalize="off">
+    <label for="c-modello">Modello</label>
+    <input id="c-modello" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Il nome usato dal fornitore">
+    <label for="c-chiave">Chiave</label>
+    <input id="c-chiave" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="nota-chiave">
+    <p class="nota" id="nota-chiave"></p>
+    <p class="errore" id="c-errore" role="alert"></p>
+    <div class="azioni">
+      <button type="submit" class="primario">Salva e prova</button>
+      <button type="button" id="annulla">Annulla</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="conferma" aria-labelledby="t-conferma">
+  <form method="dialog">
+    <h2 id="t-conferma"></h2>
+    <div class="azioni">
+      <button value="no">Annulla</button>
+      <button value="si" class="pericolo" id="conferma-si"></button>
+    </div>
+  </form>
+</dialog>
+<script src="/impostazioni/risorse/modelli.js"></script>
+</body>
+</html>
