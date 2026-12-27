@@ -11,6 +11,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { importHype, exportHype } from '../../client/src/hype/hype.ts';
@@ -19,6 +20,7 @@ import {
   SovrascritturaNonConfermataError,
   analizzaPresentazione,
   costruisciPresentazioneVersione,
+  durataConRitocchi,
   nomeFileVersione,
   proponiVersione,
   scriviVersione,
@@ -41,7 +43,7 @@ const DURATA_MASSIMA_MS = 8 * 60 * 60 * 1000;
 const MAX_SESSIONI = 50;
 const MAX_PROPOSTE = 20;
 /** Oltre questo tempo, la generazione passa in modalità senza modello (vedi proponiVersione: il fallback è un avviso, non un errore). */
-export const PROPONI_TIMEOUT_MS = 90_000;
+export const PROPONI_TIMEOUT_MS = 240_000;
 
 interface Sessione {
   csrf: string;
@@ -121,6 +123,7 @@ export function creaVersioniApi(deps: VersioniApiDeps): VersioniApi {
     if (!voce) return null;
     return {
       ...voce.proposta,
+      durataStimataSecondi: durataConRitocchi(voce.proposta, voce.overrides),
       slide: voce.proposta.slide.map((s) => ({
         ...s,
         incluso: voce.overrides.has(s.numero) ? voce.overrides.get(s.numero)! : s.esito !== 'tolta',
@@ -139,7 +142,7 @@ export function creaVersioniApi(deps: VersioniApiDeps): VersioniApi {
       if (matchPagina) {
         // Mai HTML libero nel JSON incorporato: un id con "</script>" non deve poter chiudere il tag.
         const idJson = JSON.stringify(decodeURIComponent(matchPagina[1])).replace(/</g, '\\u003c');
-        sendHtml(res, 200, pagina.replace('__PRESENTATION_ID__', idJson), { 'x-robots-tag': 'noindex' });
+        sendHtml(res, 200, pagina.replace('__PRESENTATION_ID__', () => idJson), { 'x-robots-tag': 'noindex' });
         return;
       }
       const nomeAsset = percorso.startsWith('/versioni/assets/') ? percorso.slice('/versioni/assets/'.length) : '';
@@ -258,13 +261,14 @@ export function creaVersioniApi(deps: VersioniApiDeps): VersioniApi {
         if (originale.markdown !== voce.markdownOriginale) {
           return no(409, 'l’originale è cambiato da quando è stata generata questa proposta: rigenerala.');
         }
+        if (!voce.proposta.slide.some((s) => voce.overrides.get(s.numero) ?? s.esito !== 'tolta')) return no(400, 'la versione non ha slide: rimettine almeno una');
         const finale = costruisciPresentazioneVersione(originale.presentazione, voce.proposta, voce.overrides);
         const markdownFinale = exportHype(finale);
         const nomeFile = nomeFileVersione(presentationId, voce.proposta.richiesta);
         try {
           const file = scriviVersione(deps.cartellaPresentazioni, nomeFile, markdownFinale, conferma);
           proposte.delete(presentationId);
-          return sendJson(res, 200, { ok: true, ...extraCsrf, file, slide: finale.slides.length });
+          return sendJson(res, 200, { ok: true, ...extraCsrf, file: basename(file), slide: finale.slides.length });
         } catch (err) {
           if (err instanceof SovrascritturaNonConfermataError) return no(409, `${err.message}`, { serveConferma: true, nomeFile });
           throw err;

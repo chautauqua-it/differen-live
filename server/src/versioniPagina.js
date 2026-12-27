@@ -69,6 +69,15 @@
     li.appendChild(crea('div', s.titoloProposto || s.titoloOriginale || '(senza titolo)', 'scheda-slide-titolo'));
     if (s.esito !== 'tolta' && s.testoProposto) li.appendChild(crea('div', s.testoProposto, 'scheda-slide-testo'));
     li.appendChild(crea('div', s.motivo, 'scheda-slide-motivo'));
+    if (s.incluso && s.esito === 'tolta') li.appendChild(crea('div', 'Rimessa a mano: resta identica all’originale, senza adattamenti né traduzione.', 'scheda-slide-avviso'));
+    if (s.etichette && s.etichette.length) {
+      var det = crea('details');
+      det.appendChild(crea('summary', 'Etichette tradotte: ' + s.etichette.length));
+      var ul = crea('ul');
+      s.etichette.forEach(function (e) { ul.appendChild(crea('li', e.originale + ' → ' + e.tradotta)); });
+      det.appendChild(ul);
+      li.appendChild(det);
+    }
     (s.avvisi || []).forEach(function (a) { li.appendChild(crea('div', a, 'scheda-slide-avviso')); });
     var azioni = crea('div', undefined, 'azioni');
     var btn = crea('button', s.incluso ? 'Togli questa slide' : 'Rimetti questa slide');
@@ -103,15 +112,19 @@
   $('richiesta').addEventListener('submit', function (ev) {
     ev.preventDefault();
     occupa(ev.target, true);
-    avvisa('');
+    var inizio = Date.now();
+    var attesa = function () { avvisa('Preparo la proposta… ' + Math.round((Date.now() - inizio) / 1000) + ' s. Può richiedere un paio di minuti.'); };
+    attesa();
+    var orologio = setInterval(attesa, 1000);
     chiama('POST', cfg.presentationId + '/proponi', {
       durataMinuti: Number($('r-minuti').value),
       pubblico: $('r-pubblico').value,
       lingua: $('r-lingua').value,
     }).then(function (d) {
+      clearInterval(orologio);
+      avvisa(d.ok ? '' : d.message, !d.ok);
       if (d.ok) disegnaProposta(d.proposta);
-      else avvisa(d.message, true);
-    }, function (e) { avvisa(e.message, true); }).then(function () { occupa(ev.target, false); });
+    }, function (e) { clearInterval(orologio); avvisa(e.message, true); }).then(function () { occupa(ev.target, false); });
   });
 
   function approva(conferma) {

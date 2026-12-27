@@ -12,7 +12,7 @@
 // Senza alcun modello le domande funzionano, «Prepara slide» resta spento.
 
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +45,10 @@ const modelli = gestoreDaAmbiente(
 const store = new RevocationStore(join(dir, 'revoche.json'));
 const log = new AccessLog(join(dir, 'aperture.jsonl'));
 // examples/<esempio>.hype.md -> presentazione <esempio>, per questa prova locale.
-const presentations = new FilePresentationSource(examplesDir);
+// Su una copia: le versioni nascono accanto all'originale e non devono finire negli esempi.
+const cartellaPresentazioni = join(dir, 'presentazioni');
+cpSync(examplesDir, cartellaPresentazioni, { recursive: true });
+const presentations = new FilePresentationSource(cartellaPresentazioni);
 const liveRegistry = new LiveRegistry();
 const salaProvaRegistry = new SalaProvaRegistry();
 
@@ -93,6 +96,7 @@ const server = createHttpServer({
   presentations,
   liveRegistry,
   salaProvaRegistry,
+  cartellaPresentazioni,
 });
 
 server.listen(port, host, () => {
@@ -105,6 +109,7 @@ server.listen(port, host, () => {
   const link = createSignedLink('solo-demo-locale', { presentationId, recipientId: 'prova', recipientName: 'Persona di prova', issuedAt: new Date().toISOString() });
   console.log(`  Link personale:    ${base}/p/${link}`);
   console.log(`  Sala di prova:     ${base}/prova/${presentationId}/relatore?token=${provaToken}`);
+  console.log(`  Versioni:          ${base}/versioni/${presentationId}   (chiave: ${adminKey})`);
   console.log(`  Modelli:           ${base}/impostazioni/modelli   (chiave: ${adminKey})`);
   console.log('');
   console.log('Ctrl+C per fermare. Dati temporanei in:', dir);

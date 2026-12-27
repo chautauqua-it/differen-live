@@ -97,11 +97,14 @@ comunque contenuto non destinato ai log).
   (produzione: `DIFFEREN_LIVE_PRESENTATIONS_DIR`); altrimenti le rotte non
   esistono.
 - **Dati**: titolo e testo libero delle slide (mai le note del relatore,
-  mai tabelle/widget/SVG/immagini/codice: quei blocchi non arrivano mai al
-  modello, vedi copione/src/versioni.ts) e il pubblico scelto (testo
+  mai immagini o codice) e il pubblico scelto (testo
   libero, facoltativo) vanno al modello configurato per il compito
   «versioni», con le stesse regole «resta in casa/va fuori» degli altri
-  compiti.
+  compiti. Se cambia la lingua ci vanno anche le **etichette** di tabelle,
+  elenchi, disegni e sondaggi, la fonte dei widget e il titolo: testi
+  sciolti, senza struttura; il codice li controlla e li rimette al loro
+  posto (`copione/src/etichette.ts`). Il codice controlla numeri e link,
+  non nomi e significato: per questo si approva prima di scrivere.
 - **Scrittura**: solo dopo «Approva», confinata alla cartella delle
   presentazioni, mai sovrascrive un file esistente senza conferma
   esplicita (`SovrascritturaNonConfermataError` -> 409 con
@@ -111,7 +114,7 @@ comunque contenuto non destinato ai log).
   amministrazione (sessione con CSRF, o `X-Admin-Key` diretto) — stesso
   livello delle altre operazioni di amministrazione.
 - **DoS/abuso**: una generazione alla volta per processo
-  (`PROPONI_TIMEOUT_MS`, 90 s: oltre quel tempo il codice degrada da solo
+  (`PROPONI_TIMEOUT_MS`, 240 s: oltre quel tempo il codice degrada da solo
   alla modalità senza modello, mai un errore secco), tetto di proposte in
   memoria, stesso limite di richieste per IP/sessione di `/impostazioni`.
 - **Dal vivo**: «mi restano N minuti» (`tempo-proponi/conferma/annulla`

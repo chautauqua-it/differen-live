@@ -108,6 +108,13 @@ export interface PercorsoResiduo {
   confermato: boolean;
 }
 
+interface PercorsoInterno {
+  minuti: number;
+  secondiStimati: number;
+  saltate: SlideInScena[];
+  raggiungibile: boolean;
+}
+
 export interface PresenterSnapshot extends Omit<ViewerSnapshot, 'domande'> {
   /** Anche domande in attesa e proposta di slide: mai esposto al pubblico. */
   domande: DomandeRelatore;
@@ -286,9 +293,9 @@ export class LiveSession extends EventEmitter {
   private passo = 0;
   private insieme = false;
   private readonly viste = new Set<SlideInScena>();
-  private percorsoResiduo: PercorsoResiduo | null = null;
-  /** Numeri delle slide saltate dall'ultima conferma, con lo stato "chiusa" di prima: per poter annullare. */
-  private salvataggioChiusura: Map<number, boolean> | null = null;
+  /** «Mi restano N minuti»: anteprima da confermare e percorso già attivo. Tengono le slide, non i numeri: dal vivo se ne inseriscono altre. */
+  private anteprimaTempo: PercorsoInterno | null = null;
+  private percorsoAttivo: PercorsoInterno | null = null;
   readonly marchio: Marchio | undefined;
   private readonly aspetto: AspettoPubblico;
   private poll?: InternalPoll;
@@ -391,7 +398,7 @@ export class LiveSession extends EventEmitter {
   /** `daFondo`: si arriva tornando indietro, quindi le voci sono già tutte aperte. */
   goTo(index: number, daFondo = false): void {
     // Una proposta non ancora confermata è solo un'anteprima: cambiare slide la supera, non la applica in ritardo.
-    if (this.percorsoResiduo && !this.percorsoResiduo.confermato) this.percorsoResiduo = null;
+    this.anteprimaTempo = null;
     this.currentIndex = this.clampIndex(index);
     const slide = this.slides[this.currentIndex];
     this.passo = daFondo ? slide.vista.passi : 0;
@@ -513,9 +520,9 @@ export class LiveSession extends EventEmitter {
     const budgetSecondi = Math.round(minuti * 60);
     const restanti = this.slides
       .map((s, i) => ({ s, numero: i + 1 }))
-      .filter(({ s, numero }) => numero > this.currentIndex + 1 && !s.dalVivo && !s.chiusa);
+      .filter(({ s, numero }) => numero > this.currentIndex + 1 && !s.dalVivo && (!s.chiusa || this.percorsoAttivo?.saltate.includes(s)));
     if (restanti.length === 0) {
-      this.percorsoResiduo = { minuti, secondiStimati: 0, daSaltare: [], raggiungibile: true, confermato: false };
+      this.anteprimaTempo = { minuti, secondiStimati: 0, saltate: [], raggiungibile: true };
       this.emit('change');
       return { ok: true };
     }
@@ -532,39 +539,43 @@ export class LiveSession extends EventEmitter {
         usati += secondi;
       }
     }
-    const daSaltare = restanti
-      .filter(({ numero }) => !tenute.has(numero))
-      .map(({ s, numero }) => ({ numero, ...(s.title !== undefined ? { titolo: s.title } : {}) }));
-    this.percorsoResiduo = { minuti, secondiStimati: usati, daSaltare, raggiungibile, confermato: false };
+    const saltate = restanti.filter(({ numero }) => !tenute.has(numero)).map(({ s }) => s);
+    this.anteprimaTempo = { minuti, secondiStimati: usati, saltate, raggiungibile };
     this.emit('change');
     return { ok: true };
   }
 
-  /** Applica la proposta: le slide da saltare diventano "chiuse", come quelle dal vivo già concluse (stesso meccanismo: `vicina()` le salta). */
+  /** Applica l'anteprima, al posto del percorso ridotto eventualmente già attivo: `vicina()` salta le slide «chiuse». */
   confermaTempoResiduo(): CommandResult {
-    if (!this.percorsoResiduo || this.percorsoResiduo.confermato) return { ok: false, message: 'nessuna proposta da confermare' };
-    const salvataggio = new Map<number, boolean>();
-    for (const { numero } of this.percorsoResiduo.daSaltare) {
-      const slide = this.slides[numero - 1];
-      salvataggio.set(numero, slide.chiusa ?? false);
-      slide.chiusa = true;
-    }
-    this.salvataggioChiusura = salvataggio;
-    this.percorsoResiduo = { ...this.percorsoResiduo, confermato: true };
+    if (!this.anteprimaTempo) return { ok: false, message: 'nessuna proposta da confermare' };
+    for (const s of this.percorsoAttivo?.saltate ?? []) s.chiusa = false;
+    for (const s of this.anteprimaTempo.saltate) s.chiusa = true;
+    this.percorsoAttivo = this.anteprimaTempo;
+    this.anteprimaTempo = null;
     this.emit('change');
     return { ok: true };
   }
 
-  /** Torna al percorso completo: annulla una proposta non ancora confermata, o disfa quella già applicata. */
+  /** Scarta l'anteprima; se non c'è, torna dal percorso ridotto a quello completo. */
   annullaTempoResiduo(): CommandResult {
-    if (!this.percorsoResiduo) return { ok: false, message: 'nessuna proposta da annullare' };
-    if (this.salvataggioChiusura) {
-      for (const [numero, eraChiusa] of this.salvataggioChiusura) this.slides[numero - 1].chiusa = eraChiusa;
-      this.salvataggioChiusura = null;
-    }
-    this.percorsoResiduo = null;
+    if (this.anteprimaTempo) this.anteprimaTempo = null;
+    else if (this.percorsoAttivo) {
+      for (const s of this.percorsoAttivo.saltate) s.chiusa = false;
+      this.percorsoAttivo = null;
+    } else return { ok: false, message: 'nessuna proposta da annullare' };
     this.emit('change');
     return { ok: true };
+  }
+
+  private percorsoVisibile(): PercorsoResiduo | null {
+    const p = this.anteprimaTempo ?? this.percorsoAttivo;
+    return p && {
+      minuti: p.minuti,
+      secondiStimati: p.secondiStimati,
+      daSaltare: p.saltate.map((s) => ({ numero: this.slides.indexOf(s) + 1, ...(s.title !== undefined ? { titolo: s.title } : {}) })),
+      raggiungibile: p.raggiungibile,
+      confermato: this.anteprimaTempo === null,
+    };
   }
 
   /** Torna alla slide da cui si era partiti; da lì «Avanti» prosegue la presentazione. */
@@ -661,7 +672,7 @@ export class LiveSession extends EventEmitter {
       next: successiva === null ? null : this.slideView(successiva),
       notes: [...this.slides[this.currentIndex].notes],
       elapsedSeconds: Math.max(0, Math.floor((now.getTime() - this.startedAt.getTime()) / 1000)),
-      percorsoResiduo: this.percorsoResiduo,
+      percorsoResiduo: this.percorsoVisibile(),
     };
   }
 }

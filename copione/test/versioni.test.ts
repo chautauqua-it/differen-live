@@ -6,6 +6,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { leggiNumero } from '../../client/src/viewer/widget.ts';
+import { vistaSlide } from '../../client/src/viewer/vista.ts';
+import { convertiNumeri } from '../src/etichette.ts';
 import { importHype, exportHype } from '../../client/src/hype/hype.ts';
 import type { GenerateOptions, LlmProvider } from '../src/provider.ts';
 import {
@@ -13,6 +16,8 @@ import {
   controllaSlideProposta,
   costruisciPresentazioneVersione,
   direttivaVersioneDi,
+  durataConRitocchi,
+  linguaDi,
   improntaOriginale,
   minimoRaggiungibileSecondi,
   nomeFileVersione,
@@ -89,11 +94,18 @@ function richiesta(parz: Partial<RichiestaVersione> = {}): RichiestaVersione {
 class Copione implements LlmProvider {
   readonly name = 'copione-di-prova';
   chiamate: GenerateOptions[] = [];
+  etichette: GenerateOptions[] = [];
+  traduzioni: Record<string, string> = {};
   private readonly bozze: unknown[];
   constructor(bozze: unknown[]) {
     this.bozze = [...bozze];
   }
   async generate(opts: GenerateOptions): Promise<string> {
+    if (opts.system.startsWith('Traduci in')) {
+      this.etichette.push(opts);
+      const voci = JSON.parse(opts.prompt.split('\n')[1]) as { id: number; testo: string }[];
+      return JSON.stringify({ etichette: voci.map((v) => ({ id: v.id, testo: this.traduzioni[v.testo] ?? 'inventata 777' })) });
+    }
     this.chiamate.push(opts);
     return JSON.stringify(this.bozze.length > 1 ? this.bozze.shift() : this.bozze[0]);
   }
@@ -153,16 +165,18 @@ test('con modello: selezione, accorciamento, traduzione; widget/tela/note mai to
   assert.equal(provider.chiamate.length, 1, 'una sola stesura quando tutto passa i controlli');
   assert.equal(proposta.slide[1].esito, 'accorciata');
   assert.equal(proposta.slide[1].testoProposto, 'The park has 420 trees.');
-  // Slide con widget/tela: avviso sulle etichette rimaste in italiano.
-  assert.ok(proposta.slide[2].avvisi.some((a) => /etichette/.test(a)));
-  assert.ok(proposta.slide[3].avvisi.some((a) => /etichette/.test(a)));
+  // Traduzioni che inventano un numero: scartate due volte, restano in italiano e si dice.
+  assert.equal(provider.etichette.length, 2);
+  assert.ok(proposta.slide[2].avvisi.some((a) => /etichette/i.test(a)));
+  assert.ok(proposta.slide[3].avvisi.some((a) => /etichette/i.test(a)));
   // Slide con note: avviso che le note non sono tradotte.
   assert.ok(proposta.slide[4].avvisi.some((a) => /note del relatore/.test(a)));
 
   const finale = costruisciPresentazioneVersione(presentazione(), proposta);
   const markdownFinale = exportHype(finale);
-  // Widget e disegno della tela sono IDENTICI all'originale, mai dati al modello.
-  assert.match(markdownFinale, /\| Mulino \| 18\.400 \|/);
+  // Struttura e valori del widget sono dell'originale; i numeri li porta in formato inglese il codice.
+  assert.match(markdownFinale, /\| Mulino \| 18,400 \|/);
+  assert.doesNotMatch(markdownFinale, /777/);
   assert.match(markdownFinale, /<svg viewBox="0 0 1600 900"><title>Mappa del parco<\/title>/);
   // La nota del relatore resta copiata, invariata (mai tradotta).
   assert.match(markdownFinale, /Nota riservata: non dirlo al pubblico\./);
@@ -323,7 +337,7 @@ Grazie.`;
   const proposta = await proponiVersione({ presentazione: p, markdownOriginale: markdownConTabellaSemplice, richiesta: richiesta({ durataMinuti: 60, lingua: 'en' }), provider: new Copione([bozza]) });
   const finale = costruisciPresentazioneVersione(p, proposta);
   const md = exportHype(finale);
-  assert.match(md, /\| \*\*Totale\*\* \| \*\*€ 157\.400\*\* \| \*\*€ 149\.600\*\* \|/, 'la tabella resta identica, nessun numero riscritto o perso');
+  assert.match(md, /\| \*\*Totale\*\* \| \*\*€ 157,400\*\* \| \*\*€ 149,600\*\* \|/, 'la tabella resta, con gli stessi valori in formato inglese');
 });
 
 test('stimaDurataSecondi: una regola dichiarata, non un numero a caso; più testo, più secondi', () => {
@@ -342,4 +356,152 @@ test("timeoutPerCompito: «versioni» (come scrittura/verifica) non eredita il t
   assert.ok(timeoutPerCompito('sala-prova', base) < base);
   // Se la base è già più stretta del tetto corto, resta la base: niente sorpresa al rialzo.
   assert.equal(timeoutPerCompito('dal-vivo', 1000), 1000);
+});
+
+const COMPLETA = `---
+title: "Il parco"
+---
+
+# Il parco
+
+Benvenuti al parco.
+
+<!-- differen-live:marchio {"id":"prova"} -->
+
+---
+
+## Le priorità
+
+<!-- differen-live:passi {} -->
+
+- Acqua pulita
+- Un percorso di 3,5 km
+
+---
+
+## Lo stato
+
+<!-- differen-live:sinottico {"fonte":"registro","letto":"2026-10-05"} -->
+
+| Voce | Valore | Stato | Andamento |
+| --- | ---: | --- | --- |
+| Visite | 7.350 | in linea | 5100 5600 7350 |
+| Livello | 1,8 m | critico | 1,2 1,8 |
+| Qualità | 82 su 100 | in linea | 80 82 |
+
+---
+
+## La mappa
+
+<!-- differen-live:tela {"id":"m","sfondo":true} -->
+
+\`\`\`svg
+<svg viewBox="0 0 10 10"><title>Mappa</title><text x="1">Acqua &amp; terra</text></svg>
+\`\`\`
+
+---
+
+## Il mulino
+
+<!-- differen-live:luogo {"tela":"m","x":8,"y":22,"l":24} -->
+
+Il mulino è aperto.
+
+---
+
+# Domande?`;
+
+const TRADUZIONI = {
+  'Il parco': 'The park', 'Acqua pulita': 'Clean water', 'Un percorso di 3,5 km': 'A 3.5 km path', registro: 'register', Voce: 'Item', Valore: 'Value', Stato: 'Status',
+  Andamento: 'Trend', Qualità: 'Quality', '82 su 100': '82 out of 100', Visite: 'Visits', Livello: 'Level', Mappa: 'Map', 'Acqua & terra': 'Water & land',
+};
+
+function bozzaCompleta(esiti: Record<number, string> = {}) {
+  const testi: Record<number, [string, string]> = {
+    1: ['The park', 'Welcome to the park.'], 2: ['Priorities', 'Here is what we wanted.'], 3: ['Status', 'Here is where we stand.'],
+    4: ['The map', 'Let us explore.'], 5: ['The mill', 'The mill is open.'], 6: ['Questions?', 'Ask away.'],
+  };
+  return { slide: Object.entries(testi).map(([n, [titolo, testo]]) => ({ numero: Number(n), esito: esiti[Number(n)] ?? 'tenuta', titolo, testo, motivo: 'x' })) };
+}
+
+async function proponiCompleta(esiti: Record<number, string> = {}) {
+  const p = importHype(COMPLETA, 'parco', 'Il parco');
+  const provider = new Copione([bozzaCompleta(esiti)]);
+  provider.traduzioni = TRADUZIONI;
+  const proposta = await proponiVersione({ presentazione: p, markdownOriginale: COMPLETA, richiesta: richiesta({ durataMinuti: 60, lingua: 'en' }), provider });
+  return { p, provider, proposta };
+}
+
+test('versione inglese: elenchi, tabelle, disegni e titolo tradotti; numeri e stati convertiti; niente frasi aggiunte', async () => {
+  const { p, proposta } = await proponiCompleta();
+  const md = exportHype(costruisciPresentazioneVersione(p, proposta));
+  assert.match(md, /title: "The park"/);
+  assert.match(md, /- Clean water\n- A 3\.5 km path/);
+  assert.match(md, /\| Visits \| 7,350 \| on track \| 5100 5600 7350 \|/);
+  assert.match(md, /\| Level \| 1\.8 m \| critical \| 1\.2 1\.8 \|/);
+  assert.match(md, /\| Quality \| 82 out of 100 \|/);
+  assert.match(md, /<title>Map<\/title><text x="1">Water &amp; land<\/text>/);
+  assert.doesNotMatch(md, /what we wanted|where we stand|Let us explore|Ask away/, 'dove l\'originale non ha testo non se ne aggiunge');
+  assert.ok(proposta.slide.every((s) => !s.avvisi.some((a) => /Etichette/.test(a))));
+  // Il widget legge i numeri inglesi e parla inglese.
+  const html = importHype(md, 'v', 'v').slides.map((s, i) => vistaSlide(s, i).html).join('');
+  assert.match(html, /Source: register · read on 5 October 2026/);
+  assert.match(html, /Trend: 1\.2, 1\.8/);
+  assert.equal(leggiNumero('7,350', true), 7350);
+});
+
+test('slide rimessa a mano: identica all\'originale, tabella una volta sola, durata aggiornata', async () => {
+  const { p, proposta } = await proponiCompleta({ 3: 'tolta' });
+  const ritocchi = new Map([[3, true]]);
+  const finale = costruisciPresentazioneVersione(p, proposta, ritocchi);
+  assert.deepEqual(finale.slides[2], p.slides[2]);
+  assert.equal(durataConRitocchi(proposta, ritocchi), proposta.durataStimataSecondi + proposta.slide[2].secondiOriginali);
+});
+
+test('slide tolte a mano: il marchio resta anche senza l\'apertura, un luogo non resta senza la sua tela', async () => {
+  const { p, proposta } = await proponiCompleta();
+  const md = exportHype(costruisciPresentazioneVersione(p, proposta, new Map([[1, false], [4, false]])));
+  assert.equal(md.match(/differen-live:marchio/g)?.length, 1);
+  assert.doesNotMatch(md, /differen-live:luogo/);
+  assert.match(md, /The mill is open/);
+});
+
+test('un originale inglese si riconosce: verso l\'inglese non si traduce, verso l\'italiano i numeri si convertono', async () => {
+  const { p, proposta } = await proponiCompleta();
+  const inglese = costruisciPresentazioneVersione(p, proposta);
+  assert.equal(linguaDi(p), 'it');
+  assert.equal(linguaDi(inglese), 'en');
+  const senzaDirettiva = importHype(exportHype(inglese).replace(/<!-- differen-live:versione .*-->/, ''), 'v', 'v');
+  assert.equal(linguaDi(senzaDirettiva), 'en');
+  assert.equal(convertiNumeri('€ 157,400 and 1.8 m', 'en', 'it'), '€ 157.400 and 1,8 m');
+});
+
+test('convertiNumeri: date, orari e versioni non cambiano', () => {
+  assert.equal(convertiNumeri('12.03.2026 alle 14:30, 1.234.567,8 e 12.000.', 'it', 'en'), '12.03.2026 alle 14:30, 1,234,567.8 e 12,000.');
+});
+
+test('seconda stesura fallita: la prima resta, solo la slide con problemi torna originale', async () => {
+  const b = bozzaCompleta();
+  b.slide[4].testo = 'The mill has 99 rooms.';
+  let giro = 0;
+  const provider: LlmProvider = {
+    name: 'cade',
+    generate: async (o) => {
+      if (o.system.startsWith('Traduci in')) throw new Error('giù');
+      giro += 1;
+      if (giro > 1) throw new Error('giù');
+      return JSON.stringify(b);
+    },
+  };
+  const proposta = await proponiVersione({ presentazione: importHype(COMPLETA, 'parco', 'x'), markdownOriginale: COMPLETA, richiesta: richiesta({ durataMinuti: 60, lingua: 'en' }), provider });
+  assert.equal(proposta.slide[0].testoProposto, 'Welcome to the park.');
+  assert.equal(proposta.slide[4].testoProposto, 'Il mulino è aperto.');
+});
+
+test('senza modello il file non dichiara una lingua o un pubblico che non ha', async () => {
+  const p = presentazione();
+  const proposta = await proponiVersione({ presentazione: p, markdownOriginale: MARKDOWN_ORIGINALE, richiesta: richiesta({ lingua: 'en' }) });
+  const dati = direttivaVersioneDi(costruisciPresentazioneVersione(p, proposta))!;
+  assert.equal(dati.lingua, 'it');
+  assert.equal(dati.pubblico, '');
 });

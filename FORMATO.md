@@ -72,9 +72,13 @@ ma resta leggibile e presentabile: non si rompe nulla, si sa solo che non
 
 - `fonte` e `letto` (`AAAA-MM-GG` oppure `AAAA-MM-GGTHH:MM`) sono
   **obbligatori**: un dato vivo senza data di lettura non si presenta.
+- `lingua` è facoltativa: con `"en"` i numeri della tabella si leggono in formato
+  inglese (`18,400`, `1.8`) e la didascalia è in inglese. Le versioni la
+  scrivono da sole.
 - `unita` è facoltativa. In `barre`, `evidenza` è la voce da far risaltare.
 - Stati ammessi in `sinottico` e `tappe`: `in linea`, `fatto`, `in corso`,
-  `attenzione`, `critico`, `fermo`, `previsto`. Lo stato si vede sempre con una
+  `attenzione`, `critico`, `fermo`, `previsto`; in inglese `on track`, `done`,
+  `in progress`, `warning`, `critical`, `stopped`, `planned`. Lo stato si vede sempre con una
   forma e una parola, mai solo con il colore.
 - `Andamento` è una serie di numeri separati da spazi: `12 14 13 18`.
 

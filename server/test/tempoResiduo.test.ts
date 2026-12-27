@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { LiveSession, applyLiveCommand } from '../src/live.ts';
+import type { LlmProvider } from '../../copione/src/provider.ts';
 import type { ParsedSlide } from '../src/presentationContent.ts';
 
 function slideCon(testo: string, titolo: string): string {
@@ -106,4 +107,45 @@ test('minuti non validi: errore chiaro, nessuna proposta creata', () => {
   const esito = applyLiveCommand(s, { azione: 'tempo-proponi', minuti: -1 });
   assert.equal(esito.ok, false);
   assert.equal(s.presenterSnapshot().percorsoResiduo, null);
+});
+
+test('ricalcolo con un percorso già attivo: annullare l\'anteprima lo lascia, annullare ancora riapre tutto', () => {
+  const s = sessione();
+  const tempo = () => s.presenterSnapshot().percorsoResiduo;
+  applyLiveCommand(s, { azione: 'vai-a-slide', numero: 2 });
+  applyLiveCommand(s, { azione: 'tempo-proponi', minuti: 0.2 });
+  applyLiveCommand(s, { azione: 'tempo-conferma' });
+  const prima = tempo()!.daSaltare;
+  applyLiveCommand(s, { azione: 'tempo-proponi', minuti: 60 });
+  assert.deepEqual(tempo()!.daSaltare, [], 'le slide già saltate rientrano nel calcolo');
+  applyLiveCommand(s, { azione: 'avanti' });
+  assert.equal(tempo()!.confermato, true, 'cambiare slide scarta l\'anteprima, non il percorso attivo');
+  assert.deepEqual(tempo()!.daSaltare, prima);
+  applyLiveCommand(s, { azione: 'vai-a-slide', numero: 2 });
+  assert.ok(applyLiveCommand(s, { azione: 'tempo-annulla' }).ok);
+  assert.equal(tempo(), null);
+  applyLiveCommand(s, { azione: 'avanti' });
+  assert.equal(s.viewerSnapshot().currentIndex, 2, 'il percorso completo è tornato');
+});
+
+test('slide nata da una domanda dopo la conferma: si saltano e si riaprono le slide giuste', async () => {
+  const provider: LlmProvider = {
+    name: 'finto',
+    generate: async (o) => JSON.stringify(o.system.startsWith("Sei l'Autore") ? { esito: 'assente', titolo: '', testo: '', fonti: [], note: 'Nel materiale non c\'è.' } : { ok: true, problemi: [] }),
+  };
+  const s = new LiveSession({ presentationId: 'tempo-2', slides: slides(), regiaToken: 'tok', domandaProvider: provider });
+  const tempo = () => s.presenterSnapshot().percorsoResiduo;
+  applyLiveCommand(s, { azione: 'vai-a-slide', numero: 2 });
+  applyLiveCommand(s, { azione: 'tempo-proponi', minuti: 0.2 });
+  applyLiveCommand(s, { azione: 'tempo-conferma' });
+  const titoli = tempo()!.daSaltare.map((d) => d.titolo);
+  applyLiveCommand(s, { azione: 'domanda-aggiungi', domanda: 'Quanto costa?' });
+  applyLiveCommand(s, { azione: 'slide-prepara', id: s.presenterSnapshot().domande.elenco[0].id });
+  for (let i = 0; i < 200 && s.presenterSnapshot().domande.proposta?.stato !== 'pronta'; i += 1) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(applyLiveCommand(s, { azione: 'slide-mostra', id: s.presenterSnapshot().domande.proposta!.id }).ok);
+  assert.deepEqual(tempo()!.daSaltare.map((d) => [d.numero, d.titolo]), titoli.map((t, i) => [i + 4, t]), 'numeri aggiornati');
+  applyLiveCommand(s, { azione: 'tempo-annulla' });
+  applyLiveCommand(s, { azione: 'torna-al-filo' });
+  applyLiveCommand(s, { azione: 'avanti' });
+  assert.equal(s.presenterSnapshot().slide.title, 'Corpo due');
 });

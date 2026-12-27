@@ -27,6 +27,7 @@ import { ensureTranscript } from './transcript.ts';
 import {
   SovrascritturaNonConfermataError,
   costruisciPresentazioneVersione,
+  durataConRitocchi,
   nomeFileVersione,
   proponiVersione,
   scriviVersione,
@@ -225,7 +226,7 @@ async function cmdVersioneScrivi(argv: string[]): Promise<void> {
   const conferma = opzioni.includes('--conferma');
   try {
     const percorso = scriviVersione(cartella, nomeFile, markdownFinale, conferma);
-    const minutiStimati = Math.round((proposta.durataStimataSecondi / 60) * 10) / 10;
+    const minutiStimati = Math.round((durataConRitocchi(proposta, overrides) / 60) * 10) / 10;
     if (opzioni.includes('--json')) {
       console.log(JSON.stringify({ ok: true, file: percorso, slide: finale.slides.length, durataStimataMinuti: minutiStimati }));
     } else {

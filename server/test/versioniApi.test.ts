@@ -134,7 +134,7 @@ test('flusso completo: proponi, escludi, approva; non sovrascrive senza conferma
   const approva1 = await chiama('POST', 'approva', {});
   assert.equal(approva1.stato, 200, approva1.testo);
   assert.equal(approva1.json.slide, 2, 'apertura e chiusura, senza la slide esclusa a mano');
-  const contenuto = readFileSync(approva1.json.file, 'utf8');
+  const contenuto = readFileSync(join(dirPresentazioni, approva1.json.file), 'utf8');
   assert.match(contenuto, /differen-live:versione/);
   assert.doesNotMatch(contenuto, /12 varchi/);
 
@@ -149,8 +149,8 @@ test('flusso completo: proponi, escludi, approva; non sovrascrive senza conferma
   const cli = new URL('../../copione/src/cli.ts', import.meta.url).pathname;
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
-  await promisify(execFile)(process.execPath, [cli, 'verifica', approva3.json.file]);
-  assert.ok(readdirSync(dirPresentazioni).includes(approva3.json.file.split('/').pop()!));
+  await promisify(execFile)(process.execPath, [cli, 'verifica', join(dirPresentazioni, approva3.json.file)]);
+  assert.ok(readdirSync(dirPresentazioni).includes(approva3.json.file), 'solo il nome, non il percorso sul server');
 });
 
 test('senza modello configurato: proponi funziona lo stesso (solo durata), nessun generatore sprecato', async (t) => {

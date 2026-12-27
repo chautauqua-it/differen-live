@@ -25,14 +25,24 @@ export const STATI: Record<string, { tono: string; forma: string }> = {
   previsto: { tono: 'spento', forma: '<circle cx="12" cy="12" r="8" fill="none" stroke-width="3"/>' },
 };
 
+/** Stati ammessi nelle versioni in inglese. */
+for (const [en, it] of [['on track', 'in linea'], ['done', 'fatto'], ['in progress', 'in corso'], ['warning', 'attenzione'], ['critical', 'critico'], ['stopped', 'fermo'], ['planned', 'previsto']]) {
+  STATI[en] = STATI[it];
+}
+
+/** `"lingua":"en"` nella direttiva: numeri della tabella e didascalia sono in inglese. */
+const inInglese = (d: DirettivaBlock): boolean => d.dati.lingua === 'en';
+
 function icona(stato: string): string {
   const s = STATI[stato.toLowerCase()];
   return s ? `<svg class="dl-icona dl-t-${s.tono}" viewBox="0 0 24 24" aria-hidden="true">${s.forma}</svg>` : '';
 }
 
 /** «18.400», «63 %», «3,5», «1.234,5 kWh» -> numero; undefined se non c'è. */
-export function leggiNumero(testo: string): number | undefined {
-  const m = testo.replace(/[−–]/g, '-').match(/-?\d[\d.  ']*(?:,\d+)?/);
+export function leggiNumero(testo: string, inglese = false): number | undefined {
+  // `=== true`: usata anche come `map(leggiNumero)`, dove il secondo argomento è un indice.
+  const italiano = inglese === true ? testo.replace(/[.,]/g, (c) => (c === ',' ? '.' : ',')) : testo;
+  const m = italiano.replace(/[−–]/g, '-').match(/-?\d[\d.  ']*(?:,\d+)?/);
   if (!m) return undefined;
   let s = m[0].replace(/[  ']/g, '');
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
@@ -48,13 +58,15 @@ function n2(v: number): string {
 const LETTO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?$/;
 
 /** «2026-11-30T09:15» -> «30/11/2026, 09:15»; undefined se la data non è valida. */
-export function dataLettura(letto: unknown): string | undefined {
+export function dataLettura(letto: unknown, inglese = false): string | undefined {
   const m = typeof letto === 'string' ? letto.match(LETTO_RE) : null;
   if (!m) return undefined;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
   if (d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) return undefined;
   if (m[4] && (Number(m[4]) > 23 || Number(m[5]) > 59)) return undefined;
-  return `${m[3]}/${m[2]}/${m[1]}${m[4] ? `, ${m[4]}:${m[5]}` : ''}`;
+  // In inglese il mese si scrive a parole: 05/10 si leggerebbe in due modi.
+  const giorno = inglese ? `${Number(m[3])} ${d.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })} ${m[1]}` : `${m[3]}/${m[2]}/${m[1]}`;
+  return `${giorno}${m[4] ? `, ${m[4]}:${m[5]}` : ''}`;
 }
 
 /** Problemi di un widget: tabella che manca, colonne, dati, fonte, data. Vuoto se è a posto. */
@@ -74,22 +86,22 @@ export function problemiWidget(d: DirettivaBlock, markdown: string | undefined):
   if (d.nome === 'barre' || d.nome === 'linea' || d.nome === 'numeri') {
     for (const r of t.righe) {
       const valori = d.nome === 'linea' ? r.slice(1) : [r[1] ?? ''];
-      if (valori.some((v) => leggiNumero(v) === undefined)) p.push(`"${r[0]}": manca un numero`);
-      if (d.nome === 'barre' && (leggiNumero(r[1] ?? '') ?? 0) < 0) p.push(`"${r[0]}": le barre non mostrano valori negativi`);
+      if (valori.some((v) => leggiNumero(v, inInglese(d)) === undefined)) p.push(`"${r[0]}": manca un numero`);
+      if (d.nome === 'barre' && (leggiNumero(r[1] ?? '', inInglese(d)) ?? 0) < 0) p.push(`"${r[0]}": le barre non mostrano valori negativi`);
     }
     if (d.nome === 'linea' && t.righe.length < 2) p.push('un andamento richiede almeno due periodi');
   }
   return p;
 }
 
-function andamento(serie: string): string {
-  const v = serie.split(/\s+/).map(leggiNumero).filter((n): n is number => n !== undefined);
+function andamento(serie: string, inglese: boolean): string {
+  const v = serie.split(/\s+/).map((v) => leggiNumero(v, inglese)).filter((n): n is number => n !== undefined);
   if (v.length < 2) return '';
   const min = Math.min(...v);
   const ampiezza = Math.max(...v) - min || 1;
   const punti = v.map((y, i) => [4 + (i * 192) / (v.length - 1), 44 - ((y - min) / ampiezza) * 36]);
   const [ux, uy] = punti[punti.length - 1];
-  return `<svg class="dl-andamento" viewBox="0 0 204 50" role="img" aria-label="Andamento: ${escapeHtml(v.join(', '))}"><polyline class="dl-traccia" pathLength="1" points="${punti
+  return `<svg class="dl-andamento" viewBox="0 0 204 50" role="img" aria-label="${inglese ? 'Trend' : 'Andamento'}: ${escapeHtml(v.join(', '))}"><polyline class="dl-traccia" pathLength="1" points="${punti
     .map(([x, y]) => `${n2(x)},${n2(y)}`)
     .join(' ')}"/><circle cx="${n2(ux)}" cy="${n2(uy)}" r="5"/></svg>`;
 }
@@ -100,11 +112,11 @@ function colonne(n: number): number {
   return n === 4 ? 2 : n > 6 && n % 4 === 0 ? 4 : 3;
 }
 
-function sinottico(t: Tabella): string {
+function sinottico(t: Tabella, d: DirettivaBlock): string {
   return `<div class="dl-sinottico dl-col-${colonne(t.righe.length)}">${t.righe
     .map(
       ([voce, valore, stato, serie = '']) =>
-        `<div class="dl-voce dl-quadro dl-b-${STATI[stato.toLowerCase()]?.tono ?? 'spento'}"><div class="dl-etichetta">${inlineHtml(voce)}</div><div class="dl-riga-valore"><span class="dl-valore" data-conta>${inlineHtml(valore)}</span>${andamento(serie)}</div><div class="dl-stato">${icona(stato)}<span>${inlineHtml(stato)}</span></div></div>`,
+        `<div class="dl-voce dl-quadro dl-b-${STATI[stato.toLowerCase()]?.tono ?? 'spento'}"><div class="dl-etichetta">${inlineHtml(voce)}</div><div class="dl-riga-valore"><span class="dl-valore" data-conta>${inlineHtml(valore)}</span>${andamento(serie, inInglese(d))}</div><div class="dl-stato">${icona(stato)}<span>${inlineHtml(stato)}</span></div></div>`,
     )
     .join('')}</div>`;
 }
@@ -119,11 +131,11 @@ function numeri(t: Tabella): string {
 }
 
 function barre(t: Tabella, d: DirettivaBlock): string {
-  const max = Math.max(...t.righe.map((r) => leggiNumero(r[1]) ?? 0), 0) || 1;
+  const max = Math.max(...t.righe.map((r) => leggiNumero(r[1], inInglese(d)) ?? 0), 0) || 1;
   const evidenza = typeof d.dati.evidenza === 'string' ? d.dati.evidenza.toLowerCase() : null;
   return `<div class="dl-barre">${t.righe
     .map(([voce, valore]) => {
-      const quota = Math.max(0, ((leggiNumero(valore) ?? 0) / max) * 100);
+      const quota = Math.max(0, ((leggiNumero(valore, inInglese(d)) ?? 0) / max) * 100);
       const spenta = evidenza !== null && voce.toLowerCase() !== evidenza;
       return `<div class="dl-voce dl-barra${spenta ? ' dl-spenta' : ''}"><span class="dl-etichetta">${inlineHtml(voce)}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="dl-solco" width="100" height="10"/><rect class="dl-pieno" width="${n2(quota)}" height="10"/></svg><span class="dl-valore" data-conta>${inlineHtml(valore)}</span></div>`;
     })
@@ -144,15 +156,15 @@ function scala(min: number, max: number): number[] {
   return tacche;
 }
 
-function linea(t: Tabella): string {
+function linea(t: Tabella, d: DirettivaBlock): string {
   const [W, H, sx, dx, su, giu] = [1000, 350, 60, 176, 18, 42];
-  const serie = t.intestazioni.slice(1).map((nome, i) => ({ nome, valori: t.righe.map((r) => leggiNumero(r[i + 1])) }));
+  const serie = t.intestazioni.slice(1).map((nome, i) => ({ nome, valori: t.righe.map((r) => leggiNumero(r[i + 1], inInglese(d))) }));
   const tutti = serie.flatMap((s) => s.valori).filter((v): v is number => v !== undefined);
   const tacche = scala(Math.min(...tutti), Math.max(...tutti));
   const [v0, v1] = [tacche[0], tacche[tacche.length - 1]];
   const x = (i: number) => sx + (i * (W - sx - dx)) / Math.max(1, t.righe.length - 1);
   const y = (v: number) => H - giu - ((v - v0) / (v1 - v0)) * (H - su - giu);
-  const f = new Intl.NumberFormat('it-IT', { useGrouping: 'always' as never });
+  const f = new Intl.NumberFormat(inInglese(d) ? 'en-GB' : 'it-IT', { useGrouping: 'always' as never });
   const ogni = Math.ceil(t.righe.length / 8);
   // Etichette di fine serie: mai una sopra l'altra.
   const fine = serie
@@ -161,7 +173,7 @@ function linea(t: Tabella): string {
   fine.forEach((e, k) => {
     if (k > 0) e.y = Math.max(e.y, fine[k - 1].y + 28);
   });
-  return `<svg class="dl-linea" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`Andamento: ${serie.map((s) => s.nome).join(', ')}`)}">${tacche
+  return `<svg class="dl-linea" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(`${inInglese(d) ? 'Trend' : 'Andamento'}: ${serie.map((s) => s.nome).join(', ')}`)}">${tacche
     .map((v) => `<line class="dl-griglia" x1="${sx}" x2="${W - dx}" y1="${n2(y(v))}" y2="${n2(y(v))}"/><text x="${sx - 12}" y="${n2(y(v) + 7)}" text-anchor="end">${escapeHtml(f.format(v))}</text>`)
     .join('')}${t.righe
     .map((r, i) => (i % ogni === 0 ? `<text x="${n2(x(i))}" y="${H - 8}" text-anchor="middle">${escapeHtml(r[0])}</text>` : ''))
@@ -191,13 +203,18 @@ export function widgetHtml(d: DirettivaBlock, markdown: string): string | undefi
   const gravi = problemiWidget(d, markdown).filter((p) => !p.startsWith('manca la fonte') && !p.startsWith('manca la data'));
   if (gravi.length > 0) return undefined;
   const corpo = { sinottico, numeri, barre, linea, tappe }[d.nome](t, d);
-  const letto = dataLettura(d.dati.letto);
+  const inglese = inInglese(d);
+  const letto = dataLettura(d.dati.letto, inglese);
   const fonte = typeof d.dati.fonte === 'string' ? d.dati.fonte.trim() : '';
   const unita = typeof d.dati.unita === 'string' ? d.dati.unita.trim() : '';
-  const piede = [
+  const piede = inglese ? [
+    unita ? `Values in ${unita}` : '',
+    fonte ? `Source: ${fonte}` : 'Source not stated',
+    letto ? `read on ${letto}` : 'reading date not stated',
+  ] : [
     unita ? `Valori in ${unita}` : '',
     fonte ? `Fonte: ${fonte}` : 'Fonte non dichiarata',
     letto ? `letto il ${letto}` : 'data di lettura non dichiarata',
-  ].filter(Boolean);
-  return `<figure class="dl-widget dl-w-${d.nome}">${corpo}<figcaption>${escapeHtml(piede.join(' · '))}</figcaption></figure>`;
+  ];
+  return `<figure class="dl-widget dl-w-${d.nome}"${inglese ? ' lang="en"' : ''}>${corpo}<figcaption>${escapeHtml(piede.filter(Boolean).join(' · '))}</figcaption></figure>`;
 }

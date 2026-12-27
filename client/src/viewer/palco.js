@@ -110,7 +110,10 @@
     if (e.children.length > 0) return;
     var finale = e.dataset.finale || e.textContent;
     e.dataset.finale = finale;
-    var m = finale.match(/\d[\d.]*(?:,\d+)?/);
+    // Con lang="en" virgola e punto hanno il ruolo opposto.
+    var en = !!e.closest('[lang="en"]');
+    var gira = function (t) { return en ? t.replace(/[.,]/g, function (c) { return c === ',' ? '.' : ','; }) : t; };
+    var m = gira(finale).match(/\d[\d.]*(?:,\d+)?/);
     if (!m) return;
     var decimali = (m[0].split(',')[1] || '').length;
     var migliaia = /\d\.\d{3}/.test(m[0]);
@@ -126,7 +129,7 @@
       if (q >= 1) { e.textContent = finale; return; }
       var v = (arrivo * (1 - Math.pow(1 - q, 3))).toFixed(decimali).split('.');
       if (migliaia) v[0] = v[0].replace(/\B(?=(\d{3})+$)/g, '.');
-      e.textContent = finale.replace(m[0], v.join(','));
+      e.textContent = finale.replace(gira(m[0]), gira(v.join(',')));
       requestAnimationFrame(passo);
     })(0);
   }
