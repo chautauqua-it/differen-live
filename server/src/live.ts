@@ -14,7 +14,7 @@ import type { Marchio } from '../../client/src/brand/marchio.ts';
 import { logoPerFondo } from '../../client/src/brand/marchio.ts';
 import { coloriEffettivi, type Colori } from '../../client/src/viewer/temi.ts';
 import type { Layout, VistaSlide } from '../../client/src/viewer/vista.ts';
-import { vistaDaTesto, type ParsedSlide } from './presentationContent.ts';
+import { vistaDaTesto, type ParsedPresentation, type ParsedSlide } from './presentationContent.ts';
 import {
   DEFAULT_REGIA_TOKEN_TTL_MS,
   MAX_DOMANDA_LENGTH,
@@ -58,7 +58,7 @@ export interface TelaPubblica {
 
 export interface AspettoPubblico {
   colori: Colori;
-  caratteri?: Record<'titoli' | 'testo' | 'codice', { famiglia: string; ripieghi: string[]; file?: string }>;
+  caratteri?: Record<'titoli' | 'testo' | 'codice', { famiglia: string; ripieghi: string[]; file?: string; grassetto?: string }>;
   logo?: { file: string; posizione: string; quota: number; rispetto: number };
   piede?: { testo: string; numero: boolean };
 }
@@ -164,7 +164,7 @@ function aspettoDi(colori: Colori | undefined, marchio: Marchio | undefined): As
   const base = { colori: colori ?? coloriEffettivi(undefined, undefined, marchio?.colori) };
   if (!marchio) return base;
   const logo = logoPerFondo(marchio);
-  const carattere = ({ famiglia, ripieghi, file }: Marchio['caratteri']['testo']) => ({ famiglia, ripieghi, ...(file ? { file } : {}) });
+  const carattere = ({ famiglia, ripieghi, file, grassetto }: Marchio['caratteri']['testo']) => ({ famiglia, ripieghi, ...(file ? { file } : {}), ...(grassetto ? { grassetto } : {}) });
   return {
     ...base,
     caratteri: { titoli: carattere(marchio.caratteri.titoli), testo: carattere(marchio.caratteri.testo), codice: carattere(marchio.caratteri.codice) },
@@ -194,6 +194,47 @@ export function creaAlleggeritore(): <T extends ViewerSnapshot>(s: T) => T {
     const next = (s as unknown as { next?: LiveSlideView | null }).next;
     if (next) (out as unknown as { next: LiveSlideView }).next = slide(next);
     return out;
+  };
+}
+
+export interface MazzoPubblico {
+  titolo: string;
+  aspetto: AspettoPubblico;
+  slides: { index: number; title?: string; vista: VistaPubblica; telaId?: string }[];
+  tele: Record<string, { numero: number; titolo: string; dissolvenza: boolean; chiave: string; sfondo: string; luoghi: Omit<LuogoPubblico, 'visto'>[] }>;
+}
+
+/** La presentazione intera per chi ha un link personale. Si costruisce campo per campo: le note non hanno modo di entrarci. */
+export function mazzoPubblico(p: ParsedPresentation): MazzoPubblico {
+  const slides = p.slides.map(inScena);
+  const tele: MazzoPubblico['tele'] = Object.create(null);
+  slides.forEach((s, i) => {
+    const t = s.vista.tela;
+    if (!t || tele[t.id]) return;
+    tele[t.id] = {
+      numero: i + 1,
+      titolo: s.title ?? '',
+      dissolvenza: t.dissolvenza,
+      chiave: s.chiaveSfondo ?? '',
+      sfondo: t.sfondo ? (s.vista.sfondo ?? '') : '',
+      luoghi: slides.flatMap((l, k) => (l.vista.luogo?.tela === t.id
+        ? [{ numero: k + 1, titolo: l.title ?? '', x: l.vista.luogo.x, y: l.vista.luogo.y, l: l.vista.luogo.l }]
+        : [])),
+    };
+  });
+  return {
+    titolo: p.title ?? '',
+    aspetto: aspettoDi(p.colori, p.marchio),
+    slides: slides.map((s, index) => {
+      const telaId = s.vista.tela?.id ?? s.vista.luogo?.tela;
+      return {
+        index,
+        ...(s.title === undefined ? {} : { title: s.title }),
+        vista: { chiave: s.chiave, html: s.vista.html, layout: s.vista.layout, passi: s.vista.passi },
+        ...(telaId !== undefined && Object.hasOwn(tele, telaId) ? { telaId } : {}),
+      };
+    }),
+    tele,
   };
 }
 

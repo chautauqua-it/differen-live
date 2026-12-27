@@ -18,6 +18,7 @@ import { RevocationStore } from '../server/src/store.ts';
 import { AccessLog } from '../server/src/accessLog.ts';
 import { FilePresentationSource, loadParsedPresentation } from '../server/src/presentationContent.ts';
 import { LiveRegistry, generateRegiaToken } from '../server/src/live.ts';
+import { createSignedLink } from '../server/src/links.ts';
 import { createHttpServer } from '../server/src/httpServer.ts';
 import { createProviderFromEnv } from '../copione/src/provider.ts';
 
@@ -76,6 +77,8 @@ server.listen(port, host, () => {
   console.log(`  Schermo pubblico:  ${base}/live/${presentationId}/schermo`);
   console.log(`  Vista relatore:    ${base}/live/${presentationId}/relatore?token=${regiaToken}`);
   console.log(`  Voto e domande:    ${base}/live/${presentationId}/vota`);
+  const link = createSignedLink('solo-demo-locale', { presentationId, recipientId: 'prova', recipientName: 'Persona di prova', issuedAt: new Date().toISOString() });
+  console.log(`  Link personale:    ${base}/p/${link}`);
   console.log('');
   console.log('Ctrl+C per fermare. Dati temporanei in:', dir);
 });

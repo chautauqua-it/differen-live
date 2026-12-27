@@ -15,7 +15,8 @@
 // schermo/stampa — più il codice copia nel dizionario /Info (metadati).
 
 import { randomUUID } from 'node:crypto';
-import type { ParsedPresentation } from './presentationContent.ts';
+import type { ParsedPresentation, ParsedSlide } from './presentationContent.ts';
+import { leggiTabella } from '../../client/src/viewer/markdown.ts';
 
 export interface CopyMark {
   /** Codice breve mostrato nel marchio visibile (primi 8 esadecimali, maiuscolo). */
@@ -136,6 +137,43 @@ function wrapParagraphs(text: string, maxChars: number): string[] {
   return out;
 }
 
+/** Riga di testo, oppure riga di tabella con le colonne allineate. */
+type RigaPdf = string | { celle: string[]; testa: boolean };
+
+function senzaMarcatura(riga: string): string {
+  return riga.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^>\s?/, '').replace(/`([^`]+)`/g, '$1');
+}
+
+/**
+ * Il corpo di una pagina: testo a capo, tabelle in colonne, e ciò che qui non
+ * si disegna detto a parole (titolo dei disegni, luoghi della tela).
+ */
+function corpoPagina(slide: ParsedSlide, tutte: ParsedSlide[]): RigaPdf[] {
+  const out: RigaPdf[] = [];
+  const righe = slide.text.split('\n');
+  for (let i = 0; i < righe.length; i += 1) {
+    if (!righe[i].startsWith('|')) {
+      out.push(...wrapParagraphs(senzaMarcatura(righe[i]), maxCharsFor(16)));
+      continue;
+    }
+    let fine = i;
+    while (fine < righe.length && righe[fine].startsWith('|')) fine += 1;
+    const t = leggiTabella(righe.slice(i, fine).join('\n'));
+    if (!t) out.push(...wrapParagraphs(righe[i], maxCharsFor(16)));
+    else {
+      out.push({ celle: t.intestazioni.map(senzaMarcatura), testa: true });
+      out.push(...t.righe.map((r) => ({ celle: r.map(senzaMarcatura), testa: false })));
+      i = fine - 1;
+    }
+  }
+  for (const f of slide.vista?.figure ?? []) out.push(...wrapParagraphs(`[Disegno: ${f}]`, maxCharsFor(16)));
+  const tela = slide.vista?.tela?.id;
+  if (tela !== undefined) {
+    tutte.filter((s) => s.vista?.luogo?.tela === tela).forEach((s, k) => out.push(`${k + 1}. ${s.title ?? ''}`));
+  }
+  return out;
+}
+
 function formatRomeTimestamp(date: Date): string {
   const formatter = new Intl.DateTimeFormat('it-IT', {
     timeZone: 'Europe/Rome',
@@ -147,7 +185,7 @@ function formatRomeTimestamp(date: Date): string {
 
 function buildPageContentStream(params: {
   title?: string;
-  bodyLines: string[];
+  bodyLines: RigaPdf[];
   visibleWatermark: string;
   invisibleCode: string;
 }): Buffer {
@@ -176,7 +214,20 @@ function buildPageContentStream(params: {
     parts.push(asciiLine('22', 'TL'));
     params.bodyLines.forEach((line, idx) => {
       if (idx > 0) parts.push(asciiLine('T*'));
-      parts.push(asciiLine(pdfLiteral(line), 'Tj'));
+      if (typeof line === 'string') {
+        parts.push(asciiLine(pdfLiteral(line), 'Tj'));
+        return;
+      }
+      // Una cella per colonna, tutte alla stessa altezza; poi si torna al margine.
+      const passo = Math.floor(CONTENT_WIDTH / line.celle.length);
+      const massimo = Math.max(4, Math.floor(passo / (16 * 0.52)));
+      if (line.testa) parts.push(asciiLine('/F2', '16', 'Tf'));
+      line.celle.forEach((cella, c) => {
+        if (c > 0) parts.push(asciiLine(String(passo), '0', 'Td'));
+        parts.push(asciiLine(pdfLiteral(cella.length > massimo ? `${cella.slice(0, massimo - 1)}…` : cella), 'Tj'));
+      });
+      if (line.testa) parts.push(asciiLine('/F1', '16', 'Tf'));
+      parts.push(asciiLine(String(-passo * (line.celle.length - 1)), '0', 'Td'));
     });
     parts.push(asciiLine('ET'));
   }
@@ -218,7 +269,7 @@ export function renderMarkedPdf(params: MarkedPdfParams): Buffer {
   let nextObjNum = 5;
   const pageEntries: Array<{ pageNum: number; contentNum: number; content: Buffer }> = [];
   for (const slide of slides) {
-    const bodyLines = wrapParagraphs(slide.text, maxCharsFor(16));
+    const bodyLines = corpoPagina(slide, slides);
     const content = buildPageContentStream({
       title: slide.title,
       bodyLines,

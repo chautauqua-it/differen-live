@@ -18,7 +18,7 @@
 import { createReadStream, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { openLink, downloadMarkedPdf, lookupCopyCode, type DownloadPdfDeps } from './service.ts';
+import { openLink, presentazioneDelLink, downloadMarkedPdf, lookupCopyCode, type DownloadPdfDeps } from './service.ts';
 import type { AccessLog } from './accessLog.ts';
 import type { LlmProvider } from '../../copione/src/provider.ts';
 import { loadParsedPresentation, percorsoFileMarchio } from './presentationContent.ts';
@@ -28,12 +28,13 @@ import {
   MESSAGGI_DOMANDA,
   applyLiveCommand,
   creaAlleggeritore,
+  mazzoPubblico,
   generateRegiaToken,
   generateVoterId,
   type LiveCommand,
 } from './live.ts';
 import { encodeQrSvg, QrTooLongError } from './qr.ts';
-import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage } from './livePages.ts';
+import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
 import {
   HTML_CSP,
   NON_HTML_CSP,
@@ -83,8 +84,8 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function sendHtml(res: ServerResponse, status: number, html: string): void {
-  res.writeHead(status, withSecurity(HTML_CSP, { 'content-type': 'text/html; charset=utf-8' }));
+function sendHtml(res: ServerResponse, status: number, html: string, extra: Record<string, string> = {}): void {
+  res.writeHead(status, withSecurity(HTML_CSP, { 'content-type': 'text/html; charset=utf-8', ...extra }));
   res.end(html);
 }
 
@@ -347,10 +348,40 @@ function handleRequest(
       return;
     }
 
+    // Media e marchio per la pagina di lettura: il link si ricontrolla a ogni file, revoca compresa.
+    const fileLink = url.pathname.match(/^\/p\/([^/]+)\/(media|marchio)\/([^/]+)$/);
+    if (fileLink) {
+      const presentationId = presentazioneDelLink(decodifica(fileLink[1]), deps);
+      const parsed = presentationId === undefined ? undefined : loadParsedPresentation(deps.presentations, presentationId);
+      const nome = decodifica(fileLink[3]);
+      let percorso: string | undefined;
+      if (presentationId !== undefined && parsed) {
+        if (fileLink[2] === 'marchio') percorso = parsed.marchio && percorsoFileMarchio(deps.presentations, presentationId, parsed.marchio, nome);
+        else if (parsed.slides.some((s) => s.vista?.media.includes(nome))) percorso = deps.presentations.media?.(presentationId, nome);
+      }
+      sendFile(req, res, percorso);
+      return;
+    }
+
     const viewMatch = url.pathname.match(/^\/p\/(.+)$/);
     if (viewMatch) {
       const token = decodeURIComponent(viewMatch[1]);
       const result = openLink(token, deps);
+      // Un browser vede la presentazione; un programma continua a ricevere l'esito in JSON.
+      if ((req.headers.accept ?? '').includes('text/html')) {
+        const senzaCopia = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+        const parsed = result.status === 200 ? loadParsedPresentation(deps.presentations, result.body.presentationId ?? '') : undefined;
+        if (parsed) sendHtml(res, 200, renderLetturaPage(mazzoPubblico(parsed)), senzaCopia);
+        else {
+          const [stato, testo] = result.status === 410
+            ? [410, 'Chi te l’ha inviata ha chiuso l’accesso. Se ti serve ancora, chiedi un nuovo link.']
+            : result.status === 200
+              ? [404, 'Questa presentazione non è più disponibile.']
+              : [result.status, 'Il link non è valido o è scaduto. Controlla di averlo copiato per intero.'];
+          sendHtml(res, stato as number, renderLetturaErrorPage(testo as string), senzaCopia);
+        }
+        return;
+      }
       sendJson(res, result.status, result.body);
       return;
     }

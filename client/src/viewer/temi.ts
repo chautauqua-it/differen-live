@@ -22,9 +22,14 @@ export const TEMI: Record<string, Colori> = {
 
 export const COLORE_RE = /^#[0-9a-f]{6}$/i;
 
+/** Colori di stato per un fondo chiaro, quando nessuno li dichiara: quelli di un tema scuro non si leggerebbero. */
+const STATI_SU_CHIARO: Colori = { green: '#2f7432', red: '#b3261e', yellow: '#8f5f00', magenta: '#7b3f8c', cyan: '#1f6a86' };
+
 /** Colori effettivi: tema, poi front matter, poi marchio. Ignora ciò che non è #rrggbb. */
 export function coloriEffettivi(tema?: string, frontMatter?: Colori, marchio?: Colori): Colori {
   const out: Colori = { ...(TEMI[tema ?? ''] ?? TEMI['tokyo-night']) };
+  const fondo = [marchio?.background, frontMatter?.background].find((c) => c !== undefined && COLORE_RE.test(c));
+  if (fondo && contrasto(fondo, '#000000') > contrasto(fondo, '#ffffff')) Object.assign(out, STATI_SU_CHIARO);
   for (const fonte of [frontMatter, marchio]) {
     for (const k of CHIAVI_COLORE) {
       const v = fonte?.[k];

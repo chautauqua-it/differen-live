@@ -81,6 +81,12 @@ export function openLink(token: string, deps: OpenLinkDeps): OpenLinkResult {
   };
 }
 
+/** Presentazione di un link ancora valido, senza scrivere nel registro: per i file che la pagina già aperta richiede. */
+export function presentazioneDelLink(token: string, deps: OpenLinkDeps): string | undefined {
+  const resolved = resolveLink(token, deps);
+  return resolved.ok ? resolved.payload.presentationId : undefined;
+}
+
 export function revokeLink(
   presentationId: string,
   recipientId: string,

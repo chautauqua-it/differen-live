@@ -20,6 +20,8 @@ export interface Carattere {
   ripieghi: string[];
   licenza: string;
   file?: string;
+  /** File per i pesi da 600 in su; con un carattere variabile, lo stesso di `file`. */
+  grassetto?: string;
 }
 
 export interface Logo {
@@ -88,8 +90,9 @@ export function leggiMarchio(raw: unknown): Marchio {
     if (ripieghi.length === 0) errori.push(`carattere "${chiave}": serve almeno un ripiego`);
     if (ripieghi.some((f) => !/^[\p{L}\p{N} _-]{1,60}$/u.test(f))) errori.push(`carattere "${chiave}": ripiego non valido`);
     const f = file(x.file, `carattere "${chiave}"`);
-    if (f && !/\.(woff2|ttf|otf)$/.test(f)) errori.push(`carattere "${chiave}": il file deve essere woff2, ttf o otf`);
-    return { famiglia, ripieghi, licenza: String(x.licenza ?? ''), ...(f ? { file: f } : {}) };
+    const g = file(x.grassetto, `carattere "${chiave}", grassetto`);
+    for (const n of [f, g]) if (n && !/\.(woff2|ttf|otf)$/.test(n)) errori.push(`carattere "${chiave}": il file deve essere woff2, ttf o otf`);
+    return { famiglia, ripieghi, licenza: String(x.licenza ?? ''), ...(f ? { file: f } : {}), ...(g ? { grassetto: g } : {}) };
   };
   const caratteri = { titoli: carattere('titoli'), testo: carattere('testo'), codice: carattere('codice') };
 
@@ -149,7 +152,7 @@ export function fileConfinato(cartella: string, nome: string, massimo = MAX_FILE
 
 /** File citati dal pacchetto: gli unici che il servizio può consegnare. */
 export function fileMarchio(m: Marchio): string[] {
-  return [...m.loghi.map((l) => l.file), ...Object.values(m.caratteri).flatMap((c) => (c.file ? [c.file] : []))];
+  return [...m.loghi.map((l) => l.file), ...Object.values(m.caratteri).flatMap((c) => [c.file, c.grassetto].filter((f): f is string => f !== undefined))];
 }
 
 /** Carica un pacchetto da una cartella, controllando che i file citati ci siano davvero. */

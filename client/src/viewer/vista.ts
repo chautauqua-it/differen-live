@@ -32,6 +32,8 @@ export interface VistaSlide {
   passi: number;
   /** File citati dalla slide: solo questi si possono chiedere al servizio. */
   media: string[];
+  /** Titoli dei disegni, per il PDF. */
+  figure: string[];
   tela?: DatiTela;
   luogo?: LuogoTela;
   /** Alternativa statica della tela, già pulita. */
@@ -137,6 +139,7 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
   const testi = visibili.filter((b) => b.type === 'text').map((b) => (b.type === 'text' ? b.markdown : ''));
   const conTesto = titolo !== undefined || testi.length > 0;
   const media: string[] = [];
+  const titoliFigure: string[] = [];
   const corpo: { tipo: 'testo' | 'figura'; html: string }[] = [];
   const angoli: string[] = [];
   let fondo = '';
@@ -198,6 +201,8 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
       }
       case 'svg': {
         const svg = pulisciSvg(b.markup, prefisso);
+        const t = titoloSvg(b.markup);
+        if (t) titoliFigure.push(t);
         layout ??= 'figura';
         metti('figura', svg ? `<figure class="dl-figura dl-disegno">${svg}</figure>` : '<p class="dl-manca">Disegno non leggibile</p>');
         break;
@@ -244,6 +249,7 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
     html,
     passi,
     media: [...new Set(media)],
+    figure: titoliFigure,
     ...(tela ? { tela } : {}),
     ...(luogo ? { luogo } : {}),
     ...(sfondo ? { sfondo } : {}),

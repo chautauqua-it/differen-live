@@ -52,6 +52,13 @@
     }).join(', ');
   }
 
+  function carica(nome, file, peso, base) {
+    if (!globale.FontFace || caricati[nome + peso]) return;
+    caricati[nome + peso] = true;
+    new FontFace(nome, 'url("' + base + '/marchio/' + encodeURIComponent(file) + '")', { weight: peso })
+      .load().then(function (pronto) { document.fonts.add(pronto); }, function () { /* restano i ripieghi */ });
+  }
+
   /** Colori e caratteri come variabili CSS su `e`; i file del marchio si caricano una volta. */
   function vesti(e, aspetto, base) {
     Object.keys(aspetto.colori).forEach(function (k) {
@@ -61,12 +68,9 @@
     if (!c) return;
     ['titoli', 'testo', 'codice'].forEach(function (k) {
       e.style.setProperty('--f-' + k, famiglia(c[k]));
-      if (c[k].file && globale.FontFace && !caricati[c[k].file]) {
-        caricati[c[k].file] = true;
-        // Il peso viene dal file: un intervallo largo va bene anche per i caratteri variabili.
-        var f = new FontFace(c[k].famiglia, 'url("' + base + '/marchio/' + encodeURIComponent(c[k].file) + '")', { weight: '100 900' });
-        f.load().then(function (pronto) { document.fonts.add(pronto); }, function () { /* restano i ripieghi */ });
-      }
+      // Senza un file per il grassetto lo ricava il browser; nei titoli il file è già del peso giusto.
+      if (c[k].file) carica(c[k].famiglia, c[k].file, c[k].grassetto ? '100 500' : k === 'titoli' ? '100 900' : 'normal', base);
+      if (c[k].grassetto) carica(c[k].famiglia, c[k].grassetto, '600 900', base);
     });
   }
 
@@ -288,6 +292,7 @@
       var c = stato.tela.luoghi.map(function (l, i) {
         var v = tela.luoghi[l.x + '|' + l.y];
         v.l = l;
+        v.e.dataset.numero = l.numero;
         v.e.classList.toggle('dl-visto', l.visto);
         v.e.classList.toggle('dl-qui', l.numero === qui);
         v.e.querySelector('.dl-segna-numero').textContent = String(i + 1);

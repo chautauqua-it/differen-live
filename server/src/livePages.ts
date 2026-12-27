@@ -17,6 +17,7 @@
 import { readFileSync } from 'node:fs';
 
 import { escapeHtml } from '../../client/src/renderer/render.ts';
+import type { MazzoPubblico } from './live.ts';
 import { MAX_DOMANDA_LENGTH } from './security.ts';
 
 /** Incorpora JSON in uno <script type="application/json"> in sicurezza (niente chiusura prematura del tag). */
@@ -942,6 +943,78 @@ ${STATUS_BADGE_HTML}
 `;
 }
 
+// --- Lettura con link personale ------------------------------------------
+
+export function getLeggiCss(): string {
+  return `${BASE_CSS}
+  body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  .dl-leggi-palco { flex: 1; min-height: 0; }
+  body:has(.dl-leggi-palco:not([hidden])) { height: 100vh; height: 100dvh; overflow: hidden; }
+  .dl-leggi-mappa { aspect-ratio: 16 / 9; margin: 0.8rem 0.8rem 0; border-radius: 0.6rem; }
+  .dl-leggi-testo { margin: 0.8rem; }
+  .dl-barra-comandi {
+    position: sticky; bottom: 0; margin-top: auto; display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.8rem; z-index: 6;
+    background: var(--panel); color: var(--fg); font-size: 0.95rem;
+  }
+  .dl-barra-comandi button, .dl-barra-comandi a {
+    min-height: 2.7rem; padding: 0 1rem; display: inline-flex; align-items: center; border-radius: 0.5rem; border: 1px solid var(--muted);
+    background: transparent; color: var(--fg); font-size: 1rem; text-decoration: none;
+  }
+  .dl-barra-comandi button:disabled { opacity: 0.35; }
+  .dl-barra-comandi a { margin-left: auto; }
+  .dl-barra-comandi :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .dl-luogo:not(.dl-attivo) { cursor: pointer; }
+  .dl-leggi-avviso { margin: auto; max-width: 32rem; padding: 2rem; }
+  .dl-leggi-avviso h1 { font-size: 1.7rem; margin: 0 0 0.6rem; }
+  .dl-leggi-avviso p { color: var(--muted); font-size: 1.1rem; line-height: 1.5; margin: 0; }
+`;
+}
+
+export function renderLetturaPage(mazzo: MazzoPubblico): string {
+  return `<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(mazzo.titolo || 'Presentazione')}</title>
+<link rel="stylesheet" href="/live/assets/palco.css">
+<link rel="stylesheet" href="/live/assets/leggi.css">
+</head>
+<body>
+<main class="dl-leggi-palco" id="dl-palco" hidden></main>
+<div class="dl-leggi-mappa" id="dl-mappa" hidden></div>
+<div class="dl-lettura dl-leggi-testo" id="dl-lettura" hidden></div>
+<nav class="dl-barra-comandi" aria-label="Comandi">
+  <button id="dl-prima" aria-label="Slide precedente">⟵</button>
+  <button id="dl-dopo" aria-label="Slide successiva">⟶</button>
+  <span id="dl-numero" role="status"></span>
+  <button id="dl-insieme" hidden>Vista d’insieme</button>
+  <a id="dl-pdf">Scarica PDF</a>
+</nav>
+<script type="application/json" id="dl-config">${embedJson(mazzo)}</script>
+<script src="/live/assets/palco.js"></script>
+<script src="/live/assets/leggi.js"></script>
+</body>
+</html>
+`;
+}
+
+export function renderLetturaErrorPage(testo: string): string {
+  return `<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presentazione non disponibile</title>
+<link rel="stylesheet" href="/live/assets/leggi.css">
+</head>
+<body>
+<main class="dl-leggi-avviso"><h1>Presentazione non disponibile</h1><p>${escapeHtml(testo)}</p></main>
+</body>
+</html>
+`;
+}
+
 // --- Registro degli asset statici (serviti da httpServer.ts) -------------
 
 export interface LiveAsset {
@@ -954,6 +1027,8 @@ export function liveAssets(): Record<string, LiveAsset> {
   return {
     'palco.css': { contentType: 'text/css; charset=utf-8', body: PALCO('palco.css') },
     'palco.js': { contentType: 'text/javascript; charset=utf-8', body: PALCO('palco.js') },
+    'leggi.css': { contentType: 'text/css; charset=utf-8', body: getLeggiCss() },
+    'leggi.js': { contentType: 'text/javascript; charset=utf-8', body: PALCO('leggi.js') },
     'schermo.css': { contentType: 'text/css; charset=utf-8', body: getScreenCss() },
     'schermo.js': { contentType: 'text/javascript; charset=utf-8', body: getScreenJs() },
     'relatore.css': { contentType: 'text/css; charset=utf-8', body: getRelatoreCss() },
