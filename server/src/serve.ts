@@ -24,6 +24,7 @@ import { gestoreDaAmbiente } from '../../copione/src/modelli/gestore.ts';
 import { ModelloError } from '../../copione/src/modelli/rete.ts';
 import { trascrittoreDaAmbiente } from './trascrittore.ts';
 import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 /** Hard-coded: mai configurabile da env. L'esposizione pubblica passa da nginx, non da questo processo. */
 export const PRODUCTION_HOST = '127.0.0.1';
@@ -80,6 +81,8 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
 export interface StartedServer {
   server: Server;
   config: ServeConfig;
+  /** Chiude le sale aperte: domande senza risposta e sondaggi passano al seguito. */
+  chiudiSale: () => void;
 }
 
 /** Avvia il server di produzione: ascolto hard-coded su 127.0.0.1, mai altrove. */
@@ -88,22 +91,29 @@ export function startProductionServer(env: NodeJS.ProcessEnv = process.env): Sta
   const deps = buildDeps(env);
   const server = createHttpServer(deps);
   server.listen(config.port, PRODUCTION_HOST);
-  return { server, config };
+  return { server, config, chiudiSale: () => deps.liveRegistry.chiudiTutte() };
 }
 
 // Eseguito solo se il file è lanciato direttamente (systemd), non quando è
 // importato dai test: import.meta.url coincide con l'argomento della CLI.
 if (import.meta.url === `file://${process.argv[1]}`) {
   try {
-    const { server, config } = startProductionServer();
+    const { server, chiudiSale } = startProductionServer();
     server.on('listening', () => {
       // eslint-disable-next-line no-console
-      console.log(`differen live! in ascolto su ${PRODUCTION_HOST}:${config.port} (solo loopback, dietro nginx)`);
+      console.log(`differen live! in ascolto su ${PRODUCTION_HOST}:${(server.address() as AddressInfo).port} (solo loopback, dietro nginx)`);
     });
     server.on('error', (err: unknown) => {
       console.error('Errore del server HTTP:', err instanceof Error ? err.message : 'errore sconosciuto');
       process.exit(1);
     });
+    // Un riavvio del servizio non deve far perdere ciò che la sala ha chiesto e votato. Le scritture sono sincrone.
+    for (const segnale of ['SIGTERM', 'SIGINT'] as const) {
+      process.once(segnale, () => {
+        chiudiSale();
+        process.exit(0);
+      });
+    }
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error(`Configurazione non valida: ${err.message}`);

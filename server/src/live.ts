@@ -786,6 +786,11 @@ export class LiveRegistry {
     this.sessions.delete(presentationId);
     this.osservatore?.chiusa(session);
   }
+
+  /** Quando il servizio si ferma: ogni sala si chiude come se l'avesse chiusa chi presenta. */
+  chiudiTutte(): void {
+    for (const id of [...this.sessions.keys()]) this.delete(id);
+  }
 }
 
 export function generateRegiaToken(): string {

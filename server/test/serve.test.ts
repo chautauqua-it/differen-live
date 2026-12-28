@@ -3,7 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -90,4 +91,32 @@ test('startProductionServer: con segreti validi ascolta davvero solo su 127.0.0.
 
 test('startProductionServer: senza segreti validi lancia ConfigError e non apre alcuna porta', () => {
   assert.throws(() => startProductionServer({}), ConfigError);
+});
+
+test('fermare il servizio con una sala aperta salva domande senza risposta e sondaggi nel seguito', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'differen-live-serve-stop-test-'));
+  const env = { ...validEnv(dir), DIFFEREN_LIVE_PRESENTATIONS_DIR: new URL('../../examples/', import.meta.url).pathname };
+  const figlio = spawn(process.execPath, [new URL('../src/serve.ts', import.meta.url).pathname], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    // La riga d'avvio dice la porta chiesta (0): qui serve quella vera.
+    const porta = await new Promise<string>((ok, no) => {
+      figlio.stdout.on('data', (d) => { const m = /127\.0\.0\.1:([1-9]\d*)/.exec(String(d)); if (m) ok(m[1]); });
+      figlio.once('exit', () => no(new Error('servizio non partito')));
+      setTimeout(() => no(new Error('porta non dichiarata')), 5000).unref();
+    });
+    const live = `http://127.0.0.1:${porta}/live/parco-fiumelento`;
+    assert.equal((await fetch(`${live}/sessione`, { method: 'POST', headers: { 'x-admin-key': env.DIFFEREN_LIVE_ADMIN_KEY! } })).status, 200);
+    assert.equal((await fetch(`${live}/domanda`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ testo: 'Quando riapre il ponte?' }) })).status, 200);
+    // Uno spettatore collegato non deve tenere in vita il processo.
+    await fetch(`${live}/eventi`);
+    const uscita = new Promise((ok) => figlio.once('exit', (codice, segnale) => ok({ codice, segnale })));
+    figlio.kill('SIGTERM');
+    assert.deepEqual(await uscita, { codice: 0, segnale: null });
+    const [sessione] = JSON.parse(readFileSync(join(dir, 'seguito', 'parco-fiumelento.json'), 'utf8')).sessioni;
+    assert.ok(sessione.chiusa);
+    assert.deepEqual(sessione.voci.map((v: { testo: string }) => v.testo), ['Quando riapre il ponte?']);
+  } finally {
+    figlio.kill('SIGKILL');
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

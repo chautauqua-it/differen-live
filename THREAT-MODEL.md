@@ -549,7 +549,9 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
    Chi è nella stessa rete della sala può consumarne i posti.
 4. Le sessioni Live restano solo in memoria: un riavvio del servizio le
    azzera (slide, sondaggio, token di regia) — già documentato come limite
-   noto del canale Live prima di questo passo (vedi README).
+   noto del canale Live prima di questo passo (vedi README). Fermando il servizio
+   con SIGTERM, domande senza risposta e sondaggi passano prima al seguito; con
+   un arresto brusco (memoria esaurita, SIGKILL) restano solo le voci segnate.
 5. Nessuna revisione di sicurezza indipendente è ancora stata fatta:
    serve prima di qualunque esposizione reale.
 6. Le voci di un elenco «a passi» non ancora mostrate, e i titoli dei luoghi
