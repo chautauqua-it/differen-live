@@ -17,7 +17,7 @@
   var altrove = false;   // demo avviata da un altro dispositivo con la stessa regia
   var chiusaIl = 0;
   var prova = null;      // cattura in attesa di conferma
-  var demo = null;       // { id, relay, flusso, video, audio, cosa, rami, pausa, vista, vivo, lettore }
+  var demo = null;       // { id, relay, flusso, video, audio, copie, cosa, rami, pausa, vista, vivo, lettore }
   var occupato = false;
 
   function dici(testo) { el('sp-messaggio').textContent = testo; }
@@ -116,8 +116,9 @@
       var video = p.flusso.getVideoTracks()[0];
       // Testo nitido prima della fluidità: qui si mostrano pagine e programmi.
       video.contentHint = 'detail';
-      demo = { id: r.id, relay: r.relay, flusso: p.flusso, video: video, audio: p.flusso.getAudioTracks()[0] || null, cosa: p.cosa, rami: {}, pausa: null, vista: null, visti: 0, vivo: Date.now(), lettore: null };
+      demo = { id: r.id, relay: r.relay, flusso: p.flusso, video: video, audio: p.flusso.getAudioTracks()[0] || null, copie: null, cosa: p.cosa, rami: {}, pausa: null, vista: null, visti: 0, vivo: Date.now(), lettore: null };
       altrove = false;
+      copia(demo);
       var questa = demo;
       video.addEventListener('ended', function () { if (demo === questa) ferma(''); });
       video.addEventListener('capturehandlechange', function () {
@@ -238,9 +239,23 @@
     }).catch(function () { rifai(d, m.schermo, r); });
   }
 
+  // Agli schermi va sempre una copia della cattura, mai l'originale. Fermare la
+  // copia vale da subito, per tutti i collegamenti; `replaceTrack` da solo no: può
+  // aspettare in fila dietro altre operazioni, e intanto uscirebbero altri fotogrammi.
+  function copia(d) {
+    d.copie = { video: d.video.clone(), audio: d.audio && d.audio.clone() };
+    d.copie.video.contentHint = 'detail';
+  }
+  function fermaCopie(d) {
+    if (!d.copie) return;
+    d.copie.video.stop();
+    if (d.copie.audio) d.copie.audio.stop();
+    d.copie = null;
+  }
+
   /** In pausa dal PC non esce più nulla: non basta coprire l'immagine sullo schermo. */
   function attacca(d, r) {
-    return Promise.all([r.video.replaceTrack(d.pausa ? null : d.video), r.audio ? r.audio.replaceTrack(d.pausa ? null : d.audio) : null]);
+    return Promise.all([r.video.replaceTrack(d.copie && d.copie.video), r.audio ? r.audio.replaceTrack(d.copie && d.copie.audio) : null]);
   }
 
   function rifai(d, schermo, r) {
@@ -257,6 +272,8 @@
     var d = demo;
     if (!d) return;
     d.pausa = pausa;
+    fermaCopie(d);
+    if (!pausa) copia(d);
     // Prima si smette di mandare, poi si avvisa.
     Promise.all(Object.keys(d.rami).map(function (id) { return attacca(d, d.rami[id]).catch(function () {}); })).then(function () { return diciPausa(d); });
     disegna();
@@ -268,6 +285,7 @@
     if (!d) return;
     demo = null;
     chiusaIl = Date.now();
+    fermaCopie(d);
     butta(d.flusso);
     Object.keys(d.rami).forEach(function (id) { d.rami[id].pc.close(); });
     if (d.lettore) d.lettore.abort();
