@@ -7,6 +7,7 @@ export * from './domande.ts';
 export * from './seguitoStore.ts';
 export * from './seguitoEsporta.ts';
 export * from './live.ts';
+export * from './schermi.ts';
 export * from './service.ts';
 export * from './httpServer.ts';
 export * from './qr.ts';
