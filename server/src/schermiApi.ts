@@ -65,6 +65,12 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {
 
   const schermoDi = (req: IncomingMessage): Schermo | undefined => gestore.daSegreto(parseCookies(req.headers.cookie)[COOKIE_SCHERMO]);
 
+  /** Uno schermo può restare acceso più a lungo del suo cookie: finché è vivo, la scadenza si sposta. Il segreto non cambia. */
+  function rinnova(req: IncomingMessage, res: ServerResponse): void {
+    res.setHeader('set-cookie', cookie(req, COOKIE_SCHERMO, parseCookies(req.headers.cookie)[COOKIE_SCHERMO]));
+    sendJson(res, 200, { ok: true });
+  }
+
   /** La sala di cui questo telefono ha la regia, dal cookie lasciato quando ha aperto «Schermi». */
   function salaDaCookie(req: IncomingMessage): LiveSession | undefined {
     const valore = parseCookies(req.headers.cookie)[COOKIE_REGIA] ?? '';
@@ -133,7 +139,7 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {
     const dati = await corpo(req, res);
     if (!dati) return;
     if (azione === 'entra') {
-      if (schermoDi(req)) return sendJson(res, 200, { ok: true });
+      if (schermoDi(req)) return rinnova(req, res);
       const ip = clientIpFrom(req);
       const nato = nuovi.check(ip).allowed ? gestore.nuovo(ip) : undefined;
       if (!nato) return sendJson(res, 503, { ok: false, message: 'troppi schermi in attesa, riprovare tra poco' });
@@ -144,7 +150,7 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {
       const schermo = schermoDi(req);
       if (!schermo) return sendJson(res, 401, { ok: false, message: 'schermo non riconosciuto' });
       schermo.vistoIl = Date.now();
-      return sendJson(res, 200, { ok: true });
+      return rinnova(req, res);
     }
     const session = salaDaCookie(req);
     if (!session) return sendJson(res, 403, { ok: false, message: 'questo telefono non ha una regia aperta' });

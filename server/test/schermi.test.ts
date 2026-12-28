@@ -435,3 +435,15 @@ test('HTTP: pagina corta senza login, CSP stretta, nessun codice nell’HTML; in
     assert.equal(rotto, 404);
   });
 });
+
+test('HTTP: lo schermo aperto da ore resta riconosciuto, il suo cookie si rinnova finché è vivo', async () => {
+  await conServer(async ({ base }) => {
+    const x = await new SchermoVero(base).entra();
+    for (const azione of ['presente', 'entra']) {
+      const r = await posta(`${base}/schermo/api/${azione}`, {}, { cookie: x.cookie, 'x-forwarded-proto': 'https' });
+      assert.equal(r.status, 200);
+      assert.equal(cookieDa(r), x.cookie, 'stesso segreto');
+      assert.match(r.headers.get('set-cookie')!, /; Path=\/schermo; HttpOnly; SameSite=Strict; Max-Age=\d{4,}; Secure$/);
+    }
+  });
+});
