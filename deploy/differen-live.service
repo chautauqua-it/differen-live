@@ -21,7 +21,7 @@
 [Unit]
 Description=differen live! — canale Live (schermo/relatore/voto), live.example.org
 After=network.target
-Documentation=https://live.example.org/README (repo: README.md, THREAT-MODEL.md)
+Documentation=https://github.com/chautauqua-it/differen-live
 
 [Service]
 Type=simple
