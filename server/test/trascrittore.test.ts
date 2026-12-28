@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,12 +26,17 @@ const PCM = Buffer.from([1, 0, 2, 0, 3, 0]);
 test('Whisper: audio solo dallo standard input, argomenti in array, ambiente senza segreti', async () => {
   await conFinto('for a in "$@"; do echo "$a" >> "$DIR/arg"; done; env > "$DIR/env"; pwd > "$DIR/pwd"; cat > "$DIR/wav"; echo "ciao a tutti"', async ({ comando, modello, dir }) => {
     process.env.DIFFEREN_LIVE_HMAC_SECRET = 'segreto-del-servizio';
+    const temporanei = process.env.TMPDIR;
     try {
-      const prima = readdirSync(tmpdir()).sort();
+      const vuota = join(dir, 'temporanei');
+      mkdirSync(vuota);
+      process.env.TMPDIR = vuota;
       assert.equal((await new WhisperLocale({ comando, modello, thread: 3 }).trascrivi(PCM, { lingua: 'it', segnale: vivo() })).trim(), 'ciao a tutti');
-      assert.deepEqual(readdirSync(tmpdir()).sort().filter((f) => !prima.includes(f) && /wav|audio|whisper|ascolto/i.test(f)), [], 'nessun file temporaneo');
+      assert.deepEqual(readdirSync(vuota), [], 'nessun file temporaneo');
     } finally {
       delete process.env.DIFFEREN_LIVE_HMAC_SECRET;
+      if (temporanei === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = temporanei;
     }
     const argomenti = readFileSync(join(dir, 'arg'), 'utf8').trim().split('\n');
     assert.equal(argomenti[argomenti.indexOf('-m') + 1], modello, 'percorso intero, mai interpretato');

@@ -194,7 +194,7 @@ test('Spegnere cancella tutto e ferma la trascrizione in corso; un secondo dispo
   assert.deepEqual(ascolto.stato(), { acceso: false, disponibile: true });
   // Nell'oggetto non resta nulla di ciò che si è sentito.
   const { session: _s, o: _o, ...interno } = ascolto as unknown as Record<string, unknown>;
-  assert.doesNotMatch(JSON.stringify(interno, (_, v) => (v instanceof Map || v instanceof Set ? [...v] : v)), /panchin|quaranta|"40"/);
+  assert.doesNotMatch(JSON.stringify(interno, (_, v) => (v instanceof Map || v instanceof Set ? [...v] : v)), /panch|ripar|quaranta|"40"|#40/i);
   assert.equal(ascolto.senti(id, VOCE, false), false, 'il vecchio microfono non entra più');
   const nuovo = await ascolto.accendi('suggerisci');
   assert.ok(nuovo.ok && nuovo.id !== id);
