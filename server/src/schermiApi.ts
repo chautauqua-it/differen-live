@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { richiestaDaStessaOrigine } from './continuaApi.ts';
-import { indirizzoVoto, parseCookies, sendFile, sendHtml, sendJson, startSse, withSecurity, type HttpServerDeps } from './httpServer.ts';
+import { decodifica, indirizzoVoto, parseCookies, sendFile, sendHtml, sendJson, startSse, withSecurity, type HttpServerDeps } from './httpServer.ts';
 import { creaAlleggeritore, type LiveSession, type ViewerSnapshot } from './live.ts';
 import { palcoPerSchermi, renderCollegaPage, renderSchermoPage } from './schermiPagine.ts';
 import { percorsoFileMarchio } from './presentationContent.ts';
@@ -204,7 +204,7 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi & {
       };
       const comando = /^\/live\/([^/]+)\/schermi(\/contenuti)?$/.exec(url.pathname);
       if (comando && (metodo === 'GET' || (metodo === 'POST' && !comando[2]))) {
-        regia(req, res, decodeURIComponent(comando[1]), comando[2] !== undefined).catch(errore);
+        regia(req, res, decodifica(comando[1]), comando[2] !== undefined).catch(errore);
         return true;
       }
       if (url.pathname.startsWith('/live/') && specchio.gestisci(req, res, url)) return true;
@@ -238,7 +238,7 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi & {
         if (file && file[2] === 'qr-voto.svg') {
           const schermo = schermoDi(req);
           if (schermo?.id === file[1] && schermo.sala) return sendQr(res, indirizzoVoto(req, schermo.sala.session.presentationId)), true;
-        } else if (file && file[3]) return fileDi(req, res, file[1], file[2], decodeURIComponent(file[3])), true;
+        } else if (file && file[3]) return fileDi(req, res, file[1], file[2], decodifica(file[3])), true;
       }
       sendJson(res, 404, { ok: false, message: 'non trovato' });
       return true;

@@ -362,7 +362,7 @@ export function sendFile(req: IncomingMessage, res: ServerResponse, percorso: st
 }
 
 /** Come decodeURIComponent, ma una codifica rotta è un nome che non esiste, non un errore interno. */
-function decodifica(s: string): string {
+export function decodifica(s: string): string {
   try {
     return decodeURIComponent(s);
   } catch {

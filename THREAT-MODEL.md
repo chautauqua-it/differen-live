@@ -372,7 +372,7 @@ comunque contenuto non destinato ai log).
   c'è una demo.
 - **Messaggi**: 24 KB per richiesta, SDP fino a 20 KB con soli audio e video
   cifrati (niente canali dati), candidati ICE rifatti campo per campo, 20 per
-  messaggio, 40 messaggi per tentativo e direzione, 20 tentativi al minuto per
+  messaggio, 40 messaggi e 64 KB per tentativo e direzione, 20 tentativi al minuto per
   schermo. Il resto è rifiutato.
 - **Fine immediata**: «Ferma», revoca, sala chiusa, schermo scollegato o un altro
   comando dato allo schermo chiudono il video sui collegamenti già aperti. Se la

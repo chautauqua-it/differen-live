@@ -23,6 +23,8 @@ export const MAX_CANDIDATO = 512;
 export const MAX_CANDIDATI_PER_MESSAGGIO = 20;
 /** Messaggi in una direzione per una tratta: un collegamento normale ne usa meno di dieci. */
 export const MAX_MESSAGGI_PER_TRATTA = 40;
+/** E quanto pesano insieme: un collegamento normale sta sotto i 15 KB. Limita la memoria con molte sale. */
+export const MAX_PESO_TRATTA = 64 * 1024;
 /** Senza la regia collegata la demo si chiude: basta per una caduta di rete breve. */
 export const ATTESA_REGIA_MS = 30_000;
 
@@ -52,6 +54,8 @@ interface Ramo {
   da: number;
   coda: Messaggio[];
   ricevuti: number;
+  /** Caratteri in attesa in ogni direzione, per questa tratta. */
+  peso: { schermo: number; regia: number };
   stato: StatoRamo;
 }
 
@@ -130,7 +134,7 @@ export class Specchio extends EventEmitter implements Sovrapposto {
     this.attesaRegiaMs = attesaRegiaMs;
     this.allaFine = allaFine;
     for (const schermo of schermi) {
-      this.rami.set(schermo.id, { schermo, tratta: '', da: 0, coda: [], ricevuti: 0, stato: 'attesa' });
+      this.rami.set(schermo.id, { schermo, tratta: '', da: 0, coda: [], ricevuti: 0, peso: { schermo: 0, regia: 0 }, stato: 'attesa' });
       schermo.sovrapposto = this;
       schermo.emit('change');
     }
@@ -221,7 +225,7 @@ export class Specchio extends EventEmitter implements Sovrapposto {
     if (c.tipo === 'pronto') {
       this.coda = this.coda.filter((m) => m.schermo !== schermo.id);
       this.n += 1;
-      Object.assign(r, { tratta: c.tratta, da: this.n, coda: [], ricevuti: 0, stato: 'collegamento' });
+      Object.assign(r, { tratta: c.tratta, da: this.n, coda: [], ricevuti: 0, peso: { schermo: 0, regia: 0 }, stato: 'collegamento' });
       this.coda.push({ n: this.n, schermo: schermo.id, tratta: r.tratta, tipo: 'pronto', ice: ice() });
       schermo.emit('change');
       this.emit('change');
@@ -242,7 +246,7 @@ export class Specchio extends EventEmitter implements Sovrapposto {
     const corpo = c.tipo === 'risposta' && sdpValido(c.sdp) ? { tipo: 'risposta' as const, sdp: c.sdp } : this.ice(c);
     if (!corpo) return no('richiesta non valida');
     r.ricevuti += 1;
-    if (r.ricevuti > MAX_MESSAGGI_PER_TRATTA) return { ok: false, troppi: true, message: 'troppi messaggi' };
+    if (r.ricevuti > MAX_MESSAGGI_PER_TRATTA || !this.ciSta(r, 'schermo', corpo)) return { ok: false, troppi: true, message: 'troppi messaggi' };
     this.n += 1;
     this.coda.push({ n: this.n, schermo: schermo.id, tratta: r.tratta, ...corpo });
     this.emit('change');
@@ -258,11 +262,16 @@ export class Specchio extends EventEmitter implements Sovrapposto {
       : c.azione === 'rifai' ? { tipo: 'rifai' as const }
         : c.azione === 'ice' ? this.ice(c) : undefined;
     if (!corpo) return no('richiesta non valida');
-    if (r.coda.length >= MAX_MESSAGGI_PER_TRATTA) return { ok: false, troppi: true, message: 'troppi messaggi' };
+    if (r.coda.length >= MAX_MESSAGGI_PER_TRATTA || !this.ciSta(r, 'regia', corpo)) return { ok: false, troppi: true, message: 'troppi messaggi' };
     this.n += 1;
     r.coda.push({ n: this.n, tratta: r.tratta, ...corpo });
     r.schermo.emit('change');
     return { ok: true };
+  }
+
+  private ciSta(r: Ramo, da: 'schermo' | 'regia', corpo: Corpo): boolean {
+    r.peso[da] += JSON.stringify(corpo).length;
+    return r.peso[da] <= MAX_PESO_TRATTA;
   }
 
   private ice(c: Record<string, unknown>): { tipo: 'ice'; candidati: Candidato[] } | undefined {

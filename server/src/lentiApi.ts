@@ -21,7 +21,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { richiestaDaStessaOrigine } from './continuaApi.ts';
-import { parseCookies, sendHtml, sendJson, startSse, withSecurity, type HttpServerDeps } from './httpServer.ts';
+import { decodifica, parseCookies, sendHtml, sendJson, startSse, withSecurity, type HttpServerDeps } from './httpServer.ts';
 import { COLONNE_LENTI, GestoreLenti, MAX_LENTI_PER_SALA, VERSIONE_LENTI, VISTA_LENTI_FINE, vistaAppDi, vistaLentiDi } from './lenti.ts';
 import type { LiveSession } from './live.ts';
 import { renderLentiErrorPage, renderLentiPage, lentiAssets } from './lentiPagina.ts';
@@ -296,7 +296,7 @@ export function creaLentiApi(deps: HttpServerDeps): LentiApi {
       };
       const comandoRegia = /^\/live\/([^/]+)\/lenti$/.exec(url.pathname);
       if (comandoRegia && (metodo === 'GET' || metodo === 'POST')) {
-        regia(req, res, decodeURIComponent(comandoRegia[1])).catch(errore);
+        regia(req, res, decodifica(comandoRegia[1])).catch(errore);
         return true;
       }
       if (!/^\/lenti(\/|$)/.test(url.pathname)) return false;

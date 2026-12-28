@@ -18,7 +18,7 @@ import { LiveRegistry, LiveSession } from '../src/live.ts';
 import { InMemoryPresentationSource } from '../src/presentationContent.ts';
 import { GestoreSchermi, type Schermo, type StatoSchermo } from '../src/schermi.ts';
 import { ConfigError } from '../src/security.ts';
-import { GestoreSpecchi, MAX_CANDIDATI_PER_MESSAGGIO, MAX_MESSAGGI_PER_TRATTA, MAX_SCHERMI_DEMO, MAX_SDP, candidatiValidi, sdpValido } from '../src/specchio.ts';
+import { GestoreSpecchi, MAX_CANDIDATI_PER_MESSAGGIO, MAX_MESSAGGI_PER_TRATTA, MAX_PESO_TRATTA, MAX_SCHERMI_DEMO, MAX_SDP, candidatiValidi, sdpValido } from '../src/specchio.ts';
 import { RevocationStore } from '../src/store.ts';
 
 const ADMIN_KEY = 'chiave-di-prova-specchio-non-reale';
@@ -198,6 +198,23 @@ test('tratte: un nuovo tentativo butta i messaggi vecchi e quelli in ritardo; c�
   assert.equal((s.daRegia({ azione: 'ice', schermo: x.id, ...ice }) as { troppi?: true }).troppi, true);
 });
 
+test('tratte: anche il peso ha un tetto, nelle due direzioni, e un tentativo nuovo riparte da zero', () => {
+  const { tutti: [x], avvia } = banco(1);
+  const s = avvia();
+  const grande = SDP + `a=${'x'.repeat(MAX_SDP - SDP.length - 10)}\r\n`;
+  for (const tratta of [TRATTA, ALTRA]) {
+    s.daSchermo(x, { tipo: 'pronto', tratta }, () => []);
+    for (const manda of [() => s.daRegia({ azione: 'offerta', schermo: x.id, tratta, sdp: grande }), () => s.daSchermo(x, { tipo: 'risposta', tratta, sdp: grande }, () => [])]) {
+      assert.ok(manda().ok);
+      let ultimo = manda();
+      for (let i = 0; i < 5; i += 1) ultimo = manda();
+      assert.equal((ultimo as { troppi?: true }).troppi, true);
+    }
+    const inMemoria = JSON.stringify([s.messaggiRegia(0), s.messaggiSchermo(x, 0)]).length;
+    assert.ok(inMemoria < 2 * MAX_PESO_TRATTA + 2000, String(inMemoria));
+  }
+});
+
 // --- HTTP ---------------------------------------------------------------------------------
 
 const posta = (url: string, corpo: unknown, headers: Record<string, string> = {}) =>
@@ -342,6 +359,7 @@ test('HTTP: chi non è la regia di questa sala, o uno schermo scelto, resta fuor
     assert.equal((await posta(url, '{', h)).status, 400);
     assert.equal((await posta(url, { ...avvia, x: 'x'.repeat(30_000) }, h)).status, 413);
     assert.equal((await posta(`${base}/live/zero/specchio`, avvia, h)).status, 404);
+    for (const p of ['specchio', 'schermi', 'lenti']) assert.equal((await posta(`${base}/live/%E0%A4%A/${p}`, avvia, h)).status, 404, 'una codifica rotta è una sala che non c’è, non un errore interno');
     assert.equal((await posta(url, { azione: 'avvia', schermi: [altro.id] }, h)).status, 400, 'schermo di un’altra sala');
     assert.equal(x.flusso.stati.at(-1)!.mostra, 'scena', 'nessun rifiuto ha cambiato lo schermo');
 

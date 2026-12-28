@@ -8,7 +8,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { richiestaDaStessaOrigine } from './continuaApi.ts';
-import { sendJson, startSse } from './httpServer.ts';
+import { decodifica, sendJson, startSse } from './httpServer.ts';
 import { serverIce, type ConfigIce } from './ice.ts';
 import type { LiveRegistry, LiveSession } from './live.ts';
 import type { GestoreSchermi, Schermo } from './schermi.ts';
@@ -142,8 +142,8 @@ export function creaSpecchioApi(deps: SpecchioDeps): SpecchioApi {
         if (!res.headersSent) sendJson(res, 500, { ok: false, message: 'errore interno' });
       };
       const sala = /^\/live\/([^/]+)\/specchio(\/eventi)?$/.exec(url.pathname);
-      if (sala && sala[2] && req.method === 'GET') return eventi(req, res, decodeURIComponent(sala[1])), true;
-      if (sala && !sala[2] && req.method === 'POST') return regia(req, res, decodeURIComponent(sala[1])).catch(errore), true;
+      if (sala && sala[2] && req.method === 'GET') return eventi(req, res, decodifica(sala[1])), true;
+      if (sala && !sala[2] && req.method === 'POST') return regia(req, res, decodifica(sala[1])).catch(errore), true;
       if (url.pathname === '/schermo/api/specchio' && req.method === 'POST') return schermo(req, res).catch(errore), true;
       return false;
     },
