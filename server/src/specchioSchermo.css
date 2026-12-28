@@ -1,0 +1,4 @@
+/* Il video dal vivo copre tutto il resto, tranne la parola e il codice. */
+.sc-specchio { z-index: 28; background: #000; }
+.sc-specchio video, .sc-specchio canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+.sc-specchio-nero video, .sc-specchio-nero canvas { visibility: hidden; }

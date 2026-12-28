@@ -41,6 +41,8 @@ Endpoint con token di regia (nel link, non autenticazione forte):
 - `POST /live/<id>/comando` — cambia slide, sondaggi, moderazione, slide dal vivo.
 - `POST /live/<id>/ascolto/comando`, `/ascolto/audio` — la regia che ascolta
   (§3quinquies). Token solo nell'intestazione, mai nell'indirizzo.
+- `POST /live/<id>/specchio`, `GET /live/<id>/specchio/eventi` — la «Demo»
+  (§3septies). Token solo nell'intestazione.
 - `GET /live/<id>/slide-dal-vivo.md` — slide nate dal vivo, con le note.
 
 Sala di prova (`/prova/<id>/...`): superficie **separata e indipendente** dal
@@ -85,6 +87,8 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 | Proposta di slide e note generate | `DomandeLive` (in memoria) | No | Solo relatore, fino a «Mostra»; le note restano solo sue |
 | Voce del relatore e di chi gli sta vicino | Memoria, per i secondi della trascrizione | **Sì** | Nessuno: va solo al motore locale |
 | Parole trascritte | `AscoltoLive` (in memoria, ultimi 14 secondi) | **Sì** | Nessuno, nemmeno la vista relatore, che riceve solo suggerimenti, punti toccati e numeri diversi |
+| Video (e audio, se scelto) dello schermo di chi presenta | Da dispositivo a schermo, mai sul server | **Possibile** (tutto ciò che c'è nella scheda, finestra o schermo scelti) | Solo gli schermi scelti; con TURN lo inoltra cifrato chi gestisce quel server |
+| Messaggi WebRTC (indirizzi IP, impronte) | `Specchio` (in memoria, fino al tentativo dopo o alla fine) | **Sì** (indirizzi IP) | Regia e singolo schermo; STUN e TURN, se configurati, vedono gli IP |
 | Note del relatore | `ParsedSlide.notes` | No (contenuto editoriale) | Solo con token di regia valido |
 | Sala di prova: ciò che il relatore scrive per la voce, risposte, interruzioni/reazioni | `SalaProvaSession` (in memoria) | Possibile (testo libero del relatore) | Solo chi ha il token della sala di prova; mai le note (`materialeProvaDa` costruisce il materiale da titolo+testo pubblico, le note non entrano nella struttura) |
 | Domande post-incontro e risposte («continua») | `continua/<id>.json` (append, con cancellazione reale) | Possibile (testo libero del destinatario) | Solo quel destinatario (isolato per `recipientId`) e chi presenta; il testo approvato per il riuso non porta mai il nome di chi ha chiesto |
@@ -265,6 +269,46 @@ comunque contenuto non destinato ai log).
   e non va mai su una slide lontana.
 - **Limite**: chi amministra il server può leggere la memoria del processo. Le
   persone in sala vanno informate che il microfono è acceso.
+
+## 3septies. Demo: lo schermo di chi presenta in sala
+
+- **Il video non passa da qui.** Va dal dispositivo agli schermi con WebRTC,
+  cifrato (DTLS-SRTP). Il servizio inoltra solo i messaggi per collegarsi, in
+  memoria, senza scriverli nei registri. Ci si fida del servizio per le impronte
+  delle chiavi: chi lo controllasse potrebbe mettersi in mezzo.
+- **Chi trasmette**: solo chi ha il token di regia, nell'intestazione, dalla
+  stessa origine e con JSON. Token e sala si ricontrollano dopo aver letto il
+  corpo. Una demo per sala; una nuova ferma la precedente. I messaggi della demo
+  vogliono anche il suo id casuale; «Ferma» vale da ogni dispositivo con la regia.
+- **Chi riceve**: solo schermi già abbinati a quella sala e scelti uno per uno,
+  al massimo quattro. Ogni schermo parla solo con la regia e vede solo i propri
+  messaggi. Pubblico e schermo pubblico non ricevono né video né la notizia che
+  c'è una demo.
+- **Messaggi**: 24 KB per richiesta, SDP fino a 20 KB con soli audio e video
+  cifrati (niente canali dati), candidati ICE rifatti campo per campo, 20 per
+  messaggio, 40 messaggi per tentativo e direzione, 20 tentativi al minuto per
+  schermo. Il resto è rifiutato.
+- **Fine immediata**: «Ferma», revoca, sala chiusa, schermo scollegato o un altro
+  comando dato allo schermo chiudono il video sui collegamenti già aperti. Se la
+  regia sparisce la demo finisce entro 30 secondi. Uno schermo o una regia
+  senza notizie dal servizio per 45 secondi smettono da soli: è il massimo per
+  cui una revoca può non arrivare a chi è rimasto senza rete.
+- **Mostrare per sbaglio le note**: la scheda della regia si riconosce e si
+  rifiuta; se ci si arriva mentre la si mostra, scatta la pausa nera. Per una
+  finestra o per lo schermo intero serve una conferma su un'anteprima. Limite:
+  dentro una finestra o uno schermo il browser non dice che cosa c'è, e
+  riconoscere la scheda funziona solo nei browser basati su Chromium.
+- **Pausa**: dal PC non partono più fotogrammi né audio, non è solo coperta.
+- **Permessi del browser**: `display-capture` è negato ovunque tranne che sulla
+  vista relatore valida. La CSP non cambia. La cattura chiede sempre il gesto e
+  la scelta della persona: la pagina non può avviarla da sola.
+- **TURN**: credenziali per ogni tentativo, a scadenza, solo per regia e schermi
+  scelti (schema TURN REST, HMAC-SHA1). Il segreto sta nell'ambiente. Fino alla
+  scadenza valgono anche dopo la fine della demo: sul server TURN vanno messi
+  limiti di banda e il divieto di raggiungere la rete interna.
+- **Indirizzi IP**: regia e schermo si vedono a vicenda l'indirizzo. Un PC di
+  sala ostile può leggerlo, registrare ciò che riceve, e far mandare al browser
+  della regia piccoli pacchetti di prova verso indirizzi scelti da lui.
 
 ## 4. Rischi e mitigazioni
 
@@ -615,6 +659,11 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
     attesa: gli schermi già abbinati non ne risentono. Un riavvio del servizio
     scollega tutto. Nessuna revisione indipendente, nessuna prova su televisori.
 
+19. Demo: provata con video vero fra istanze separate di Chrome sullo stesso
+    computer. Non provati un server TURN, reti diverse, televisori, Firefox e
+    Safari. Nessuna revisione indipendente. Le persone in sala e chi compare in
+    ciò che si mostra vanno informate da chi presenta.
+
 ## 7. Riferimenti
 
 - `copione/src/modelli/` — indirizzi ammessi, API, cifratura, scelte e limiti.
@@ -626,6 +675,7 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 - `copione/src/continua.ts`, `server/src/continuaStore.ts`, `server/src/continuaApi.ts` — «la presentazione che continua da sola».
 
 - `server/src/schermi.ts`, `schermiApi.ts`, `schermiPagine.ts` — schermi abbinati con un codice.
+- `server/src/specchio.ts`, `specchioApi.ts`, `ice.ts` — la «Demo»; protocollo in `SPECCHIO.md`.
 - `server/src/security.ts` — primitive (segreti, rate limit, corpo limitato, intestazioni).
 - `server/src/live.ts` — scadenza/revoca token, limiti sondaggio/voti, limite sessioni.
 - `server/src/httpServer.ts` — gate di amministrazione, CSP, try/catch, revoca-regia.

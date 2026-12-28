@@ -3,6 +3,7 @@
 //   /schermo/collega#CODICE pagina aperta dal QR sul telefono di chi ha la regia
 //   /schermo/eventi, /schermo/api/*, /schermo/<id>/…   dati di QUELLO schermo
 //   /live/<id>/schermi      comandi della regia
+//   …/specchio              la «Demo» dal vivo (specchioApi.ts)
 //
 // I segreti viaggiano solo in cookie HttpOnly o in intestazioni, mai negli
 // indirizzi. Il codice nel QR sta dopo il «#»: il browser non lo manda al
@@ -19,6 +20,8 @@ import { palcoPerSchermi, renderCollegaPage, renderSchermoPage } from './schermi
 import { percorsoFileMarchio } from './presentationContent.ts';
 import { encodeQrSvg } from './qr.ts';
 import { GestoreSchermi, MAX_NOME_SCHERMO, type OpzioniSchermi, type Schermo, type StatoSchermo } from './schermi.ts';
+import type { Specchio } from './specchio.ts';
+import { creaSpecchioApi } from './specchioApi.ts';
 import { ConnectionLimiter, DEFAULT_REGIA_TOKEN_TTL_MS, NON_HTML_CSP, RateLimiter, clientIpFrom, readJsonBodyLimited, safeEqual } from './security.ts';
 
 const COOKIE_SCHERMO = 'differen_live_schermo';
@@ -47,7 +50,7 @@ function cookie(req: IncomingMessage, nome: string, valore: string): string {
 /** Dal token di regia, senza rivelarlo: chi ha questo valore può solo abbinare schermi a quella sala. */
 const permessoAbbina = (session: LiveSession): string => createHmac('sha256', session.regiaToken).update('abbina-schermi').digest('base64url');
 
-export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {}, battitoMs = BATTITO_MS): SchermiApi {
+export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi & { attesaRegiaMs?: number } = {}, battitoMs = BATTITO_MS): SchermiApi {
   const gestore = new GestoreSchermi(opzioni);
   const nuovi = new RateLimiter(40, 10 * 60 * 1000);
   const richieste = new RateLimiter(300, 10_000);
@@ -59,11 +62,16 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {
     'schermo.js': { tipo: JS, corpo: risorsa('schermiPagina.js') },
     'collega.js': { tipo: JS, corpo: risorsa('schermiCollega.js') },
     'palco.css': { tipo: CSS, corpo: palcoPerSchermi() },
+    'specchio.css': { tipo: CSS, corpo: risorsa('specchioSchermo.css') },
+    'specchio.js': { tipo: JS, corpo: risorsa('specchioSchermo.js') },
+    'demo.css': { tipo: CSS, corpo: risorsa('specchioRegia.css') },
+    'demo.js': { tipo: JS, corpo: risorsa('specchioRegia.js') },
     'regia.css': { tipo: CSS, corpo: risorsa('schermiRegia.css') },
     'regia.js': { tipo: JS, corpo: risorsa('schermiRegia.js') },
   };
 
   const schermoDi = (req: IncomingMessage): Schermo | undefined => gestore.daSegreto(parseCookies(req.headers.cookie)[COOKIE_SCHERMO]);
+  const specchio = creaSpecchioApi({ liveRegistry: deps.liveRegistry, ice: deps.ice, gestore, schermoDi, battitoMs, attesaRegiaMs: opzioni.attesaRegiaMs });
 
   /** Uno schermo può restare acceso più a lungo del suo cookie: finché è vivo, la scadenza si sposta. Il segreto non cambia. */
   function rinnova(req: IncomingMessage, res: ServerResponse): void {
@@ -92,6 +100,8 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {
     const scollega = gestore.collega(schermo);
     const alleggerisci = creaAlleggeritore();
     let detto = false;
+    // Messaggi della demo già mandati su questo collegamento, e di quale demo.
+    let letti = { demo: '', n: 0 };
     startSse(req, res, schermo, () => {
       const stato = schermo.stato();
       if (stato.fase === 'fine') detto = true;
@@ -104,6 +114,12 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {
       prepara: (dati) => {
         const stato = dati as StatoSchermo;
         if (stato.fase !== 'sala') return stato;
+        if (stato.mostra === 'specchio') {
+          const { id, n } = stato.specchio;
+          const dopo = letti.demo === id ? letti.n : 0;
+          letti = { demo: id, n: Math.max(dopo, n) };
+          return { ...stato, specchio: { ...stato.specchio, messaggi: (schermo.sovrapposto as Specchio | undefined)?.messaggiSchermo(schermo, dopo) ?? [] } };
+        }
         if (stato.mostra === 'qr') return { ...stato, indirizzo: indirizzoVoto(req, schermo.sala!.session.presentationId) };
         return stato.mostra === 'scena' ? { ...stato, scena: alleggerisci(stato.scena as unknown as ViewerSnapshot) } : stato;
       },
@@ -191,11 +207,13 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {
         regia(req, res, decodeURIComponent(comando[1]), comando[2] !== undefined).catch(errore);
         return true;
       }
+      if (url.pathname.startsWith('/live/') && specchio.gestisci(req, res, url)) return true;
       if (!/^\/schermo(\/|$)/.test(url.pathname)) return false;
       if (!richieste.check(clientIpFrom(req)).allowed) {
         sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
         return true;
       }
+      if (specchio.gestisci(req, res, url)) return true;
       const resto = url.pathname.slice('/schermo'.length).replace(/^\//, '');
       const api = /^api\/(entra|presente|sala|collega)$/.exec(resto);
       if (metodo === 'POST' && api) {

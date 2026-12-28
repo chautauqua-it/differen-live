@@ -12,6 +12,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
+import type { StatoSpecchioSchermo } from './specchio.ts';
 import type { AspettoPubblico, CommandResult, ImmagineScelta, LivePollSnapshot, LiveSession, LiveSlideView, TelaPubblica } from './live.ts';
 
 /** Consonanti maiuscole: niente O/0, I/1 e niente parole per caso; sul telefono non serve cambiare tastiera. */
@@ -56,9 +57,16 @@ type Contenuto =
   | { mostra: 'qr'; aspetto: AspettoPubblico }
   | { mostra: 'timer'; restaSecondi: number; aspetto: AspettoPubblico };
 
+/** Qualcosa che copre per un po' lo schermo (la «Demo», specchio.ts): ciò che c'era sotto resta intatto e poi ritorna. */
+export interface Sovrapposto {
+  perSchermo(schermo: Schermo): StatoSpecchioSchermo;
+  togli(schermo: Schermo): void;
+}
+
 export type StatoSchermo =
   | { fase: 'attesa'; codice: string; parola: string }
   | ({ fase: 'sala'; id: string; parola?: string; fermo?: true } & Contenuto)
+  | { fase: 'sala'; id: string; parola?: string; mostra: 'specchio'; specchio: StatoSpecchioSchermo }
   | { fase: 'fine' };
 
 export interface SchermoPerRegia {
@@ -70,6 +78,8 @@ export interface SchermoPerRegia {
   bloccato: boolean;
   /** Che cosa mostra, in breve: numero di slide, nome dell'immagine, minuti. */
   dettaglio?: string;
+  /** Sta mostrando la «Demo», sopra a tutto il resto. */
+  demo?: true;
 }
 
 const impronta = (segreto: string): string => createHash('sha256').update(segreto).digest('hex');
@@ -104,6 +114,7 @@ export class Schermo extends EventEmitter {
   scelta?: { scena: Scena; media: string[] } | { file: string };
   fineTimer = 0;
   fermo?: Contenuto;
+  sovrapposto?: Sovrapposto;
   dettaglio?: string;
   /** Collegamenti aperti e ultimo segno di vita. */
   collegamenti = 0;
@@ -141,10 +152,12 @@ export class Schermo extends EventEmitter {
   stato(): StatoSchermo {
     if (this.finito) return { fase: 'fine' };
     if (!this.sala) return { fase: 'attesa', codice: this.codice, parola: this.parola };
+    const parola = Date.now() < this.parolaFino ? { parola: this.parola } : {};
+    if (this.sovrapposto) return { fase: 'sala', id: this.id, ...parola, mostra: 'specchio', specchio: this.sovrapposto.perSchermo(this) };
     return {
       fase: 'sala',
       id: this.id,
-      ...(Date.now() < this.parolaFino ? { parola: this.parola } : {}),
+      ...parola,
       ...(this.fermo ? { fermo: true as const } : {}),
       ...this.contenuto(),
     };
@@ -255,6 +268,7 @@ export class GestoreSchermi {
   /** Il segreto non vale più; chi è collegato riceve 'fine' e torna al codice. */
   private termina(schermo: Schermo): void {
     if (schermo.finito) return;
+    schermo.sovrapposto?.togli(schermo);
     this.togliCodice(schermo);
     this.perSegreto.delete(schermo.improntaSegreto);
     schermo.sala?.schermi.delete(schermo.id);
@@ -318,6 +332,10 @@ export class GestoreSchermi {
     return { ok: true, abbinato: { id: schermo.id, parola: schermo.parola } };
   }
 
+  schermoDi(session: LiveSession, id: unknown): Schermo | undefined {
+    return typeof id === 'string' ? this.sale.get(session)?.schermi.get(id) : undefined;
+  }
+
   elenco(session: LiveSession): SchermoPerRegia[] {
     return [...(this.sale.get(session)?.schermi.values() ?? [])].map((s) => ({
       id: s.id,
@@ -327,6 +345,7 @@ export class GestoreSchermi {
       modo: s.modo,
       bloccato: s.fermo !== undefined,
       ...(s.dettaglio ? { dettaglio: s.dettaglio } : {}),
+      ...(s.sovrapposto ? { demo: true as const } : {}),
     }));
   }
 
@@ -350,7 +369,10 @@ export class GestoreSchermi {
         schermi.forEach((s) => this.termina(s));
         return { ok: true };
       case 'blocca':
+        // Bloccare ciò che sta sotto un video dal vivo non fermerebbe il video.
+        if (schermi.every((s) => s.sovrapposto)) return { ok: false, message: 'C’è una demo in corso: usa «Pausa» nella barra rossa.' };
         for (const s of schermi) {
+          if (s.sovrapposto) continue;
           s.fermo ??= s.contenuto();
           s.emit('change');
         }
@@ -386,6 +408,8 @@ export class GestoreSchermi {
     }
     for (const s of schermi) {
       Object.assign(s, { modo, scelta, dettaglio, fineTimer, fermo: undefined });
+      // Un comando esplicito vince sulla demo: «Nero» deve fare nero subito.
+      s.sovrapposto?.togli(s);
       s.emit('change');
     }
     return { ok: true };

@@ -24,7 +24,7 @@
   function comanda(corpo) {
     dici('');
     return chiama(corpo).then(function (r) {
-      if (r.schermi) disegna(r.schermi);
+      if (r.schermi) ricevuti(r.schermi);
       if (!r.ok) dici(r.message);
       return r;
     }).catch(function () { dici('Connessione assente, riprova.'); return { ok: false }; });
@@ -34,6 +34,7 @@
 
   function cosa(s) {
     if (!s.collegato) return 'Perso: riprende da solo appena torna la rete';
+    if (s.demo) return 'Demo dal vivo';
     var testo = { segui: 'Segue le slide', nero: 'Nero', slide: 'Slide ' + s.dettaglio, immagine: 'Immagine ' + s.dettaglio, qr: 'QR voto e domande', timer: 'Timer da ' + s.dettaglio + ' min' }[s.modo];
     return s.bloccato ? 'Bloccato · ' + testo : testo;
   }
@@ -59,6 +60,13 @@
     b.appendChild(testo);
     return b;
   }
+
+  /** Un elenco fresco dal server: lo usa anche la «Demo» (specchioRegia.js). */
+  function ricevuti(elenco) {
+    disegna(elenco);
+    document.dispatchEvent(new CustomEvent('dl-schermi', { detail: elenco }));
+  }
+  document.addEventListener('dl-schermi-aggiorna', function () { aggiorna(); });
 
   var disegnato = '';
   function disegna(elenco) {
@@ -88,7 +96,7 @@
     var bersagli = uno ? [uno] : schermi;
     Array.prototype.forEach.call(pannello.querySelectorAll('[data-modo], [data-scegli]'), function (b) {
       var modo = b.dataset.modo || b.dataset.scegli;
-      var si = bersagli.length > 0 && bersagli.every(function (s) { return modo === 'blocca' ? s.bloccato : !s.bloccato && s.modo === modo; });
+      var si = bersagli.length > 0 && bersagli.every(function (s) { return !s.demo && (modo === 'blocca' ? s.bloccato : !s.bloccato && s.modo === modo); });
       b.setAttribute('aria-pressed', String(si));
     });
   }
@@ -109,7 +117,7 @@
       if (!r.ok) return;
       el('sc-indirizzo').textContent = r.indirizzo.replace(/^https?:\/\//, '');
       el('sc-nome').maxLength = r.nomeMassimo;
-      disegna(r.schermi);
+      ricevuti(r.schermi);
     }).catch(function () { /* al prossimo giro */ }).then(function () {
       clearTimeout(giro);
       giro = setTimeout(aggiorna, pannello.hidden ? 10000 : 2500);

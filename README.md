@@ -12,6 +12,7 @@ Made to be a companion to [Hype](https://github.com/omacom/hype), the presentati
 - **Hype Markdown**: import and export, checks, front matter, media options and speaker notes.
 - **Live session**: room screen, presenter view on a phone with notes, and an audience page, all in sync.
 - **Any screen, with a code**: on the room's PC or TV open `/schermo`, no login. It shows a short code and a QR; type the code under “Schermi” in the presenter view, or scan the QR with the phone that has it open. Then decide what each screen shows, one by one or all together: follow the deck, black, freeze, one slide, an image from the deck, the voting QR or a timer. The screen reconnects by itself and never receives notes or upcoming slides. It needs a browser with cookies and `EventSource`; keeping the display awake needs HTTPS. Tested on current Chrome only, not on real TVs.
+- **Demo**: from the presenter view on a PC, show a browser tab, a window or your whole screen, live, on up to four paired screens. You pick what to share in the browser's own dialog; the presenter view itself is refused, windows and the whole screen need a second look before they go out. A red bar with Pause and Stop stays in sight, a pause sends nothing (last image or black), and when you stop each screen goes back to what it was showing. Video travels straight from your device to the screens over WebRTC: this server only introduces them, and the audience page never gets it. See [Demo](#demo).
 - **Polls**: open them live, vote through a QR code, watch the results on screen.
 - **Personal links**: signed, expiring and revocable. The recipient reads the deck in the browser, without speaker notes.
 - **From a question to a slide**: the audience asks and votes, the presenter approves, and one slide is drafted only from the deck and its sources. Only the presenter sees the preview, then shows, redoes or discards it. If the answer is not there, it says so.
@@ -101,6 +102,22 @@ DIFFEREN_LIVE_WHISPER_CMD=/usr/bin/whisper-cli DIFFEREN_LIVE_WHISPER_MODEL=/srv/
 - Browsers give the microphone only to `https://` pages or to `localhost`. The presenter view says so when that is the problem.
 - If your notes have a bullet list, those are the points to cover; otherwise every sentence is, except sources, stage directions and lines starting with "Riservato:" or "Confidential:".
 - Italian and English. The transcription has to keep up with speech: try it on your own server before the event.
+
+## Demo
+
+Pair at least one screen, press "Demo" in the presenter view, choose what to show. Works out of the box when PC and screens are on the same network and that network lets devices talk to each other; many guest Wi-Fi networks do not. For those, or for screens elsewhere, point the server to STUN and to your own TURN server:
+
+| Variable | Meaning |
+|---|---|
+| `DIFFEREN_LIVE_STUN_URLS` | Comma separated, `stun:host:3478`. |
+| `DIFFEREN_LIVE_TURN_URLS` | Comma separated, `turn:host:3478?transport=udp`, `turns:host:5349?transport=tcp`. |
+| `DIFFEREN_LIVE_TURN_SECRET` | Shared secret, at least 16 bytes (coturn: `use-auth-secret` and `static-auth-secret`). Never sent to a browser, which only gets short-lived credentials. |
+| `DIFFEREN_LIVE_TURN_TTL` | Lifetime of those credentials in seconds, 300 to 86400, default 3600. |
+
+- Browsers allow screen capture only on `https://` pages or on `localhost`, and only on a computer. On iPhone and Android the presenter view says so. A future app can be the sender: the protocol is in [SPECCHIO.md](SPECCHIO.md).
+- Your device sends one copy per screen: about 6 Mbit/s upload in total, up to 1920×1080, up to 24 frames per second (15 with three or four screens). Tuned for sharp text, not for films.
+- Tab audio is optional and off at first. A screen that nobody has clicked may stay silent: the presenter view tells you.
+- Tested with real video between separate current Chrome instances on one computer. Not yet tried on real TVs, on Firefox or Safari, through a TURN server, or across networks.
 
 ## Format
 

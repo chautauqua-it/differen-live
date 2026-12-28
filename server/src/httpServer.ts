@@ -46,6 +46,7 @@ import {
 } from './live.ts';
 import { encodeQrSvg, QrTooLongError } from './qr.ts';
 import { creaSchermiApi } from './schermiApi.ts';
+import type { ConfigIce } from './ice.ts';
 import type { OpzioniSchermi } from './schermi.ts';
 import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
 import { ascoltoAssets, creaAscoltoApi, type AscoltoApi } from './ascoltoApi.ts';
@@ -59,7 +60,6 @@ import {
   type SalaProvaCommand,
 } from './salaProva.ts';
 import {
-  CON_MICROFONO,
   ConnectionLimiter,
   FINESTRA_NUOVE_PERSONE_MS,
   HTML_CSP,
@@ -70,6 +70,7 @@ import {
   VOTI_SENZA_COLLEGAMENTO,
   cookieElettore,
   elettoreDaCookie,
+  permessi,
   genericErrorBody,
   readJsonBodyLimited,
   safeEqual,
@@ -119,7 +120,9 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   provaTimeoutMs?: number;
   provaReazioneTimeoutMs?: number;
   /** Schermi abbinati con un codice: durate, configurabili per i test. */
-  schermi?: OpzioniSchermi & { battitoMs?: number };
+  schermi?: OpzioniSchermi & { battitoMs?: number; attesaRegiaMs?: number };
+  /** STUN e TURN per la «Demo» (ice.ts); se mancano, funziona sulla stessa rete. */
+  ice?: ConfigIce;
   /** Cartella delle presentazioni (dove vivono gli `<id>.hype.md`): se c'è, abilita «Una storia, molte versioni» su /versioni/*; le versioni nascono lì accanto, mai altrove. */
   cartellaPresentazioni?: string;
   /** Se presente, abilita la pagina di gestione su /gestione, con i link personali creati da lì. */
@@ -747,7 +750,7 @@ function handleRequest(
         sendHtml(res, 403, renderPresenterErrorPage('Token di regia mancante, scaduto, revocato o non valido.'));
         return;
       }
-      sendHtml(res, 200, renderPresenterPage(presentationId, token, { seguito: seguito !== undefined }), ascoltoApi?.disponibile ? { 'permissions-policy': CON_MICROFONO } : {});
+      sendHtml(res, 200, renderPresenterPage(presentationId, token, { seguito: seguito !== undefined }), { 'permissions-policy': permessi({ microfono: ascoltoApi?.disponibile, cattura: true }) });
       return;
     }
 

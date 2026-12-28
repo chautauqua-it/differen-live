@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 
 import { getScreenCss } from './livePages.ts';
 import { LUNGHEZZA_CODICE, MAX_MINUTI_TIMER } from './schermi.ts';
+import {
+  SPECCHIO_REGIA_CORPO, SPECCHIO_REGIA_PULSANTE, SPECCHIO_REGIA_SCRIPT, SPECCHIO_REGIA_TESTA, SPECCHIO_SCHERMO_CORPO, SPECCHIO_SCHERMO_SCRIPT, SPECCHIO_SCHERMO_TESTA,
+} from './specchioPagine.ts';
 
 /** I browser dei televisori meno recenti non conoscono `inset`: senza queste righe il palco non avrebbe misura. */
 function senzaInset(css: string): string {
@@ -28,7 +31,7 @@ export function renderSchermoPage(): string {
 <title>differen live! — collega questo schermo</title>
 <link rel="stylesheet" href="/schermo/assets/palco.css">
 <link rel="stylesheet" href="/schermo/assets/schermo.css">
-</head>
+${SPECCHIO_SCHERMO_TESTA}</head>
 <body>
 <div class="dl-screen-slide" id="sc-palco"></div>
 <div class="dl-domande-qr" id="sc-domande" hidden><span>Hai una domanda? <br>Scrivila dal telefono</span><img id="sc-domande-img" alt="QR per fare domande e votare"></div>
@@ -45,7 +48,7 @@ export function renderSchermoPage(): string {
 </div>
 <div class="sc-strato sc-timer" id="sc-timer" hidden></div>
 <div class="sc-strato sc-nero" id="sc-nero" hidden></div>
-<main class="sc-strato sc-attesa" id="sc-attesa">
+${SPECCHIO_SCHERMO_CORPO}<main class="sc-strato sc-attesa" id="sc-attesa">
   <div class="sc-attesa-testo">
     <p class="sc-marca">differen live!</p>
     <p class="sc-codice" id="sc-codice" aria-label="Codice dello schermo">··· ···</p>
@@ -58,7 +61,7 @@ export function renderSchermoPage(): string {
 </main>
 <div class="sc-parola" id="sc-parola" hidden><span>Schermo collegato</span><strong id="sc-parola-testo"></strong></div>
 <script src="/live/assets/palco.js"></script>
-<script src="/schermo/assets/schermo.js"></script>
+${SPECCHIO_SCHERMO_SCRIPT}<script src="/schermo/assets/schermo.js"></script>
 </body>
 </html>
 `;
@@ -98,10 +101,10 @@ export function renderCollegaPage(): string {
 
 // --- Dentro la vista del relatore (livePages.ts) -------------------------
 
-export const SCHERMI_REGIA_TESTA = '<link rel="stylesheet" href="/schermo/assets/regia.css">\n';
-export const SCHERMI_REGIA_SCRIPT = '<script src="/schermo/assets/regia.js"></script>\n';
-export const SCHERMI_REGIA_PULSANTE = '<button class="sc-apri" id="sc-apri" aria-keyshortcuts="s">Schermi</button>';
-export const SCHERMI_REGIA_CORPO = `<div class="dl-domande-panel sc-pannello" id="sc-pannello" role="dialog" aria-label="Schermi" tabindex="-1" hidden>
+export const SCHERMI_REGIA_TESTA = '<link rel="stylesheet" href="/schermo/assets/regia.css">\n' + SPECCHIO_REGIA_TESTA;
+export const SCHERMI_REGIA_SCRIPT = SPECCHIO_REGIA_SCRIPT + '<script src="/schermo/assets/regia.js"></script>\n';
+export const SCHERMI_REGIA_PULSANTE = '<button class="sc-apri" id="sc-apri" aria-keyshortcuts="s">Schermi</button>' + SPECCHIO_REGIA_PULSANTE;
+export const SCHERMI_REGIA_CORPO = `${SPECCHIO_REGIA_CORPO}<div class="dl-domande-panel sc-pannello" id="sc-pannello" role="dialog" aria-label="Schermi" tabindex="-1" hidden>
   <div class="dl-domande-head"><h1>Schermi</h1><button class="dl-azione" id="sc-chiudi">Torna alle note</button></div>
   <div class="dl-avviso" id="sc-messaggio" role="status"></div>
   <div class="dl-scheda sc-conferma" id="sc-conferma" hidden>

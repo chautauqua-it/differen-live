@@ -22,6 +22,7 @@ import { requireHmacSecret, requireAdminKey, ConfigError } from './security.ts';
 import { createProviderFromEnv } from '../../copione/src/provider.ts';
 import { gestoreDaAmbiente } from '../../copione/src/modelli/gestore.ts';
 import { ModelloError } from '../../copione/src/modelli/rete.ts';
+import { iceDaAmbiente } from './ice.ts';
 import { trascrittoreDaAmbiente } from './trascrittore.ts';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -73,6 +74,7 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
     seguitoStore: new SeguitoStore(config.dataDir),
     seguitoProvider: domandaProvider,
     trascrittore: trascrittoreDaAmbiente(env),
+    ice: iceDaAmbiente(env),
     // Senza una cartella dichiarata, nella pagina resta solo lo scaricamento.
     connettoreSeguito: env.DIFFEREN_LIVE_SEGUITO_DIR ? new ConnettoreFile(env.DIFFEREN_LIVE_SEGUITO_DIR) : undefined,
   };
