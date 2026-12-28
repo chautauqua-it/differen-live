@@ -57,7 +57,11 @@
       if (azione === 'link') delete bozze[id];
       avvisa('');
       disegna(d);
-    }, function (e) { b.disabled = false; avvisa(e.message, true); });
+    }, function (e) {
+      b.disabled = false;
+      // The notice at the top already says it, and goes away when the update is over.
+      if (e.message === $('manutenzione').textContent) { avvisa(''); segnala(true); } else avvisa(e.message, true);
+    });
   }
   function apri(testo, url) {
     var a = crea('a', testo);

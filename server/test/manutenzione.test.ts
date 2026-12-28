@@ -1,7 +1,7 @@
 // Manutenzione: durante un aggiornamento nessuno apre sale, tranne chi aggiorna.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -183,4 +183,9 @@ test('manutenzione: all’avvio vale il file, ma mai oltre la sua durata', async
   assert.equal((await chiuso.apri()).stato, 503);
   await chiuso.comanda('esci');
   assert.equal((await chiuso.apri()).stato, 200);
+});
+
+test('manutenzione: la pagina di gestione riconosce il rifiuto dal testo del suo avviso', () => {
+  const pagina = readFileSync(new URL('../src/gestionePagina.html', import.meta.url), 'utf8');
+  assert.equal(/<p id="manutenzione"[^>]*hidden>([^<]*)<\/p>/.exec(pagina)?.[1], MESSAGGIO_MANUTENZIONE);
 });
