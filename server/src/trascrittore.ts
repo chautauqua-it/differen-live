@@ -1,6 +1,7 @@
-// Trascrizione dell'audio del relatore, solo con un motore su questo
-// computer o server: nessun fornitore esterno e nessun ripiego. Il resto del
-// codice conosce solo l'interfaccia `Trascrittore`.
+// Trascrizione dell'audio del relatore con un motore su questo computer o
+// server: nessun fornitore esterno e nessun ripiego. Il resto del codice
+// conosce solo l'interfaccia `Trascrittore`; l'alternativa su un'altra
+// macchina di chi gestisce Live è in `trascrittoreRemoto.ts`.
 
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
@@ -15,6 +16,8 @@ export const CAMPIONI_AL_SECONDO = 16_000;
 export const BYTE_AL_SECONDO = CAMPIONI_AL_SECONDO * 2;
 
 export interface Trascrittore {
+  /** Vero se l'audio lascia questo server: il relatore deve saperlo prima di accendere. */
+  readonly remoto?: boolean;
   /** Undefined se può lavorare, altrimenti che cosa manca, da dire al relatore. */
   problema(): Promise<string | undefined>;
   /** Non deve scrivere audio o testo in nessun registro. */
@@ -23,6 +26,9 @@ export interface Trascrittore {
 
 /** Messaggio già adatto al relatore: mai audio, testo o percorsi del server. */
 export class TrascrizioneError extends Error {}
+
+/** Guasto che può passare da solo: l'ascolto resta acceso e riprova con l'audio nuovo. */
+export class TrascrizioneInterrotta extends TrascrizioneError {}
 
 export const MANCA_MOTORE =
   'Ascolto non disponibile: su questo server non è configurato un motore di trascrizione locale. L’audio non viene mandato altrove.';
@@ -45,7 +51,7 @@ export function wav(pcm: Buffer): Buffer {
 }
 
 /** Posti contati, in ordine di arrivo; chi rinuncia esce dalla fila. */
-class Posti {
+export class Posti {
   private liberi: number;
   private readonly fila: (() => void)[] = [];
 

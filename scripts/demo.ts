@@ -29,7 +29,7 @@ import { ArchivioLink } from '../server/src/gestioneApi.ts';
 import { ContinuaStore } from '../server/src/continuaStore.ts';
 import { SeguitoStore } from '../server/src/seguitoStore.ts';
 import { ConnettoreFile } from '../server/src/seguitoEsporta.ts';
-import { trascrittoreDaAmbiente } from '../server/src/trascrittore.ts';
+import { scegliTrascrittore } from '../server/src/trascrittoreRemoto.ts';
 import { improntaOriginale } from '../copione/src/versioni.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -113,7 +113,7 @@ const server = createHttpServer({
   archivioLink: new ArchivioLink(join(dir, 'link.json')),
   seguitoStore: new SeguitoStore(dir),
   connettoreSeguito: new ConnettoreFile(join(dir, 'consegne')),
-  trascrittore: trascrittoreDaAmbiente(),
+  trascrittore: scegliTrascrittore(),
 });
 
 server.listen(port, host, () => {

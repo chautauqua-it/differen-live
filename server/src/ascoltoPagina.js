@@ -5,6 +5,7 @@
   var cfg = JSON.parse(document.getElementById('dl-config').textContent);
   var base = '/live/' + encodeURIComponent(cfg.presentationId) + '/ascolto/';
   var stato = { acceso: false, disponibile: true };
+  var noto = false; // vero dal primo stato del server: prima non si sa dove va l'audio
   var disegnato = '';
   var mio = null; // { id, ctx, flusso, visto, ultimoSuono, battito, falliti }
   var avvio = false;
@@ -64,8 +65,14 @@
   var spiega = el('div', 'dl-ascolto-spiega');
   spiega.append(
     el('p', '', 'Mentre parli segue le slide, ti ricorda i punti delle note e ti avvisa se un numero non torna. Lo vedi solo tu.'),
-    el('p', '', 'L’audio si trascrive sul server di questa presentazione e non va ad altri servizi. Audio e testo non si salvano: si cancellano quando fermi l’ascolto. Il microfono sente anche chi ti sta vicino.')
+    el('p', 'dl-ascolto-dove', '')
   );
+  function dove() {
+    return (stato.remoto
+      ? 'L’audio passa dal server di questa presentazione a un’altra macchina, gestita da chi lo ospita, che lo trascrive. Non va a fornitori esterni.'
+      : 'L’audio si trascrive sul server di questa presentazione e non va ad altri servizi.')
+      + ' Audio e testo non si salvano: si cancellano quando fermi l’ascolto. Il microfono sente anche chi ti sta vicino.';
+  }
   var modi = el('fieldset', 'dl-ascolto-modi');
   modi.append(el('legend', '', 'Quando parli della slide dopo'));
   [['suggerisci', 'Suggerisci', 'Confermi tu con un tocco.'], ['da-sola', 'Avanza da sola', 'Va avanti di un passo quando è molto sicura. Puoi annullare; un tuo comando vince sempre.']].forEach(function (m) {
@@ -99,6 +106,7 @@
   // --- Microfono ---
   function accendi() {
     if (avvio || mio || !controllaPagina()) return;
+    if (!noto) return messaggio('Collegamento in corso: riprova tra un attimo.');
     avvio = true;
     messaggio('');
     accendiBtn.disabled = true;
@@ -173,7 +181,7 @@
   function spegni(dillo) {
     chiudi(mio);
     if (dillo) comanda('spegni', {}, true).catch(function () { messaggio('Microfono chiuso. Il server non risponde: cancella tutto da solo entro un minuto.'); });
-    stato = { acceso: false, disponibile: stato.disponibile };
+    stato = { acceso: false, disponibile: stato.disponibile, remoto: stato.remoto };
     disegna(true);
   }
   window.addEventListener('pagehide', function () { if (mio) spegni(true); });
@@ -189,6 +197,7 @@
     var chiave = JSON.stringify(stato) + (mio ? mio.id + (mio.falliti > 1) : '');
     if (!forza && chiave === disegnato) return;
     disegnato = chiave;
+    if (noto) spiega.lastChild.textContent = dove();
     var acceso = stato.acceso || mio !== null;
     document.body.classList.toggle('dl-ascolta', acceso);
     spia.hidden = !acceso;
@@ -259,6 +268,7 @@
 
   document.addEventListener('dl-regia', function (e) {
     stato = e.detail.ascolto || { acceso: false, disponibile: false };
+    noto = !!e.detail.ascolto;
     if (mio && stato.id === mio.id) mio.visto = true;
     // Spento dal server, o passato a un altro dispositivo: qui il microfono si chiude subito.
     else if (mio && mio.visto) chiudi(mio);
