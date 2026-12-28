@@ -229,3 +229,39 @@ test('Microfono: chi non fa pause viene tagliato a 7 secondi, entro il limite de
   assert.deepEqual(m.pezzi().map((p) => p.netto), [true, true]);
   for (const p of m.pezzi()) assert.ok(p.pcm!.byteLength <= MAX_AUDIO_BYTES);
 });
+
+/** Quanto basta di una pagina per far girare ascoltoPagina.js: nodi con testo, attributi e ascoltatori. */
+function paginaFinta() {
+  const ascoltatori: Record<string, (e: unknown) => void> = {};
+  const creati: any[] = [];
+  const nodo = (tag: string): any => {
+    const n: any = {
+      tag, hidden: false, disabled: false, textContent: '', className: '', dataset: {}, figli: [], clic: undefined,
+      classList: { toggle() {} }, style: { setProperty() {} }, setAttribute() {}, toggleAttribute() {}, querySelector: () => null,
+      append(...f: any[]) { n.figli.push(...f); }, prepend() {}, before() {}, after() {}, replaceChildren() {},
+      addEventListener(tipo: string, f: () => void) { if (tipo === 'click') n.clic = f; },
+    };
+    creati.push(n);
+    return n;
+  };
+  const document = {
+    body: nodo('body'), createElement: nodo, querySelector: () => nodo('input'),
+    getElementById: (id: string) => ({ ...nodo('div'), textContent: id === 'dl-config' ? '{"presentationId":"p","regiaToken":"t"}' : '' }),
+    addEventListener: (tipo: string, f: (e: unknown) => void) => { ascoltatori[tipo] = f; },
+  };
+  const window = { isSecureContext: true, AudioWorkletNode: class {}, addEventListener() {} };
+  vm.runInNewContext(readFileSync(new URL('../src/ascoltoPagina.js', import.meta.url), 'utf8'), { document, window, navigator: { mediaDevices: {} }, fetch: () => assert.fail('nessuna richiesta') });
+  return { regia: (ascolto: unknown) => ascoltatori['dl-regia']({ detail: { ascolto } }), trova: (p: (n: any) => boolean) => creati.find(p) };
+}
+
+test('Pagina: senza motore il pannello lo dice subito e non offre un pulsante che non può funzionare', () => {
+  const p = paginaFinta();
+  const accendi = p.trova((n) => n.textContent === 'Accendi il microfono');
+  p.regia({ acceso: false, disponibile: true });
+  assert.equal(accendi.hidden, false);
+  p.regia({ acceso: false, disponibile: false });
+  p.trova((n) => n.textContent === '🎙 Ascolto').clic();
+  assert.equal(accendi.hidden, true);
+  assert.equal(p.trova((n) => n.tag === 'fieldset').hidden, true);
+  assert.match(p.trova((n) => n.className === 'dl-avviso').textContent, /non è attivo su questo servizio/);
+});

@@ -8,6 +8,7 @@
   var disegnato = '';
   var mio = null; // { id, ctx, flusso, visto, ultimoSuono, battito, falliti }
   var avvio = false;
+  var SPENTO = 'L’ascolto non è attivo su questo servizio. Il microfono resta chiuso; tutto il resto della regia funziona normalmente.';
 
   function el(tag, classe, testo) {
     var e = document.createElement(tag);
@@ -49,7 +50,7 @@
   scheda.setAttribute('aria-label', 'Aiuto dalla regia che ascolta');
   document.getElementById('dl-notes').before(scheda);
 
-  var apri = bottone('dl-poll-toggle', '🎙 Ascolto', function () { pannello.hidden = false; controllaPagina(); });
+  var apri = bottone('dl-poll-toggle', '🎙 Ascolto', function () { pannello.hidden = false; if (stato.disponibile) controllaPagina(); });
   apri.id = 'dl-ascolto-toggle';
   document.getElementById('dl-tempo-toggle').after(apri);
 
@@ -197,6 +198,9 @@
     apri.dataset.stato = acceso ? 'in-corso' : '';
     accendiBtn.textContent = acceso ? 'Ferma l’ascolto' : 'Accendi il microfono';
     accendiBtn.classList.toggle('dl-primaria', !acceso);
+    // Senza motore non c'è nulla da accendere: lo si dice, senza offrire un pulsante che darebbe solo un errore.
+    accendiBtn.hidden = modi.hidden = spiega.hidden = !acceso && !stato.disponibile;
+    if (accendiBtn.hidden) avviso.textContent = SPENTO;
     if (stato.modo) document.querySelector('[name="dl-ascolto-modo"][value="' + stato.modo + '"]').checked = true;
 
     var pezzi = [];

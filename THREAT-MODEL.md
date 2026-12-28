@@ -234,7 +234,8 @@ comunque contenuto non destinato ai log).
 
 ## 3sexies. La regia che ascolta
 
-- **Accensione**: spenta all'avvio e se manca il motore locale. La accende solo
+- **Accensione**: spenta all'avvio e se manca il motore locale; in quel caso il
+  pannello lo dice e non mostra il pulsante del microfono. La accende solo
   il relatore con un tocco; una barra rossa con «Ferma» resta visibile su ogni
   sua pagina, anche sopra i pannelli. Si spegne con quel tocco, chiudendo la
   pagina, alla fine della sessione, con la revoca della regia o dopo 45 secondi
@@ -308,13 +309,13 @@ Lo schermo può essere di terzi: si tratta come un estraneo che può solo guarda
   Nasce con lo schermo e prima dell'abbinamento apre solo il proprio codice.
   Dopo vale per la sola visualizzazione di quella sala e smette con lo
   scollegamento, la chiusura della sala, la revoca o la scadenza della regia.
-- **Altre origini.** I comandi chiedono il token nell'intestazione (qui
-  nell'indirizzo non vale), la stessa origine e un corpo JSON.
 - **Schermo acceso da ore.** Il cookie si rinnova finché lo schermo dà segni di
   vita, sempre con lo stesso segreto: a chiuderlo sono la sala e la regia.
 - **Comando in volo durante una revoca.** Regia e sala si ricontrollano dopo aver
   letto il corpo, qui e in `/live/<id>/seguito`: una richiesta lenta partita
   prima non lega uno schermo e non scrive nulla.
+- **Altre origini.** I comandi chiedono il token nell'intestazione (qui
+  nell'indirizzo non vale), la stessa origine e un corpo JSON.
 - **Esaurire i posti.** 200 schermi in attesa, 20 per IP, 40 nuovi ogni dieci
   minuti per IP; chi si scollega libera il posto dopo un minuto. 20 schermi per
   sala, 4 collegamenti per schermo.
