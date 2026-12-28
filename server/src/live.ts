@@ -11,6 +11,8 @@ import { SECONDI_FISSI_PER_SLIDE, stimaSecondiTesto } from '../../copione/src/ve
 import { createEmptyPresentation } from '../../client/src/schema/types.ts';
 import { exportHype } from '../../client/src/hype/hype.ts';
 import { DomandeLive, type DomandePubblico, type DomandeRelatore } from './domande.ts';
+import { SalaSenzaSlide, comandoSenzaSlide, type SenzaPubblica, type SenzaRelatore } from './senzaSlideSala.ts';
+import type { IncontroSenzaSlide } from './senzaSlide.ts';
 import type { Marchio } from '../../client/src/brand/marchio.ts';
 import { logoPerFondo } from '../../client/src/brand/marchio.ts';
 import { coloriEffettivi, type Colori } from '../../client/src/viewer/temi.ts';
@@ -95,6 +97,8 @@ export interface ViewerSnapshot {
   poll?: LivePollSnapshot;
   /** Solo domande approvate. */
   domande: DomandePubblico;
+  /** Solo negli incontri senza slide: che cosa è in onda. */
+  senza?: SenzaPubblica;
 }
 
 /** Proposta di «mi restano N minuti»: solo per il relatore, mai per il pubblico (vedi PresenterSnapshot). */
@@ -119,7 +123,8 @@ interface PercorsoInterno {
   chiestoIl: number;
 }
 
-export interface PresenterSnapshot extends Omit<ViewerSnapshot, 'domande'> {
+export interface PresenterSnapshot extends Omit<ViewerSnapshot, 'domande' | 'senza'> {
+  senza?: SenzaRelatore;
   /** Anche domande in attesa e proposta di slide: mai esposto al pubblico. */
   domande: DomandeRelatore;
   /** Numero (1-based) della slide a cui riporta «Torna al filo», se si è su una slide nata dal vivo. */
@@ -168,6 +173,8 @@ export interface LiveSessionParams {
   preparazioneTimeoutMs?: number;
   colori?: Colori;
   marchio?: Marchio;
+  /** Incontro senza slide: le `slides` portano solo gli appunti, nelle note. */
+  senzaSlide?: IncontroSenzaSlide;
 }
 
 /** Slide in sequenza: originale, oppure nata dal vivo. */
@@ -289,6 +296,7 @@ export class LiveSession extends EventEmitter {
   private readonly slides: SlideInScena[];
   readonly title: string | undefined;
   readonly domande: DomandeLive;
+  readonly senza: SalaSenzaSlide | undefined;
   private filo: SlideInScena | null = null;
   /** Slide dal vivo nell'ordine in cui sono state mostrate. */
   private readonly nate: SlideInScena[] = [];
@@ -324,6 +332,7 @@ export class LiveSession extends EventEmitter {
       marchio: params.marchio,
       onChange: () => this.emit('change'),
     });
+    this.senza = params.senzaSlide && new SalaSenzaSlide(params.senzaSlide, this.domande);
     this.regiaToken = params.regiaToken;
     this.startedAt = params.now ?? new Date();
     this.regiaTokenExpiresAtMs = this.startedAt.getTime() + (params.regiaTokenTtlMs ?? DEFAULT_REGIA_TOKEN_TTL_MS);
@@ -502,13 +511,14 @@ export class LiveSession extends EventEmitter {
 
   /** Le slide fra cui il relatore sceglie per uno schermo (schermi.ts): solo per la regia. */
   elencoSlide(): { numero: number; titolo?: string; vista: boolean }[] {
+    if (this.senza) return [];
     return this.slides.map((s, i) => ({ numero: i + 1, ...(s.title !== undefined ? { titolo: s.title } : {}), vista: this.viste.has(s) }));
   }
 
   /** Una slide sola, con le voci tutte aperte, per lo schermo a cui il relatore la destina. Non cambia ciò che vede la sala. */
   slidePerSchermo(numero: number) {
     const slide = this.slides[numero - 1];
-    if (!slide) return undefined;
+    if (!slide || this.senza) return undefined;
     const tela = slide.vista.tela ? this.telaPubblica(numero - 1) : undefined;
     return {
       currentIndex: numero - 1,
@@ -557,7 +567,7 @@ export class LiveSession extends EventEmitter {
 
   /** Secondi stimati per una slide originale: stessa regola dichiarata di copione/src/versioni.ts. */
   private secondiStimatiSlide(s: SlideInScena): number {
-    return stimaSecondiTesto(`${s.title ?? ''}\n${s.text}`) + SECONDI_FISSI_PER_SLIDE;
+    return stimaSecondiTesto(this.senza ? s.notes.join('\n') : `${s.title ?? ''}\n${s.text}`) + SECONDI_FISSI_PER_SLIDE;
   }
 
   /**
@@ -715,13 +725,28 @@ export class LiveSession extends EventEmitter {
       ...(tela ? { tela } : {}),
       poll: this.pollSnapshot(),
       domande: this.domande.vistaPubblico(),
+      // Il punto degli appunti non si rivela nemmeno come numero: per il pubblico lo stato non cambia mai con «Avanti».
+      ...(this.senza ? { currentIndex: 0, totalSlides: 1, slide: this.slideView(0), passo: 0, senza: this.senza.vistaPubblica() } : {}),
     };
+  }
+
+  /** Le prime parole del punto che segue: il titolo se c'è, altrimenti la prima riga delle note. Solo per chi presenta. */
+  inizioProssima(): string | null {
+    const i = this.vicina(1);
+    if (i === null) return null;
+    const { title, notes } = this.slides[i];
+    return title?.trim() || notes.join('\n').split('\n').map((r) => r.trim()).find(Boolean) || '…';
   }
 
   presenterSnapshot(now: Date = new Date()): PresenterSnapshot {
     const successiva = this.vicina(1);
     return {
       ...this.viewerSnapshot(),
+      currentIndex: this.currentIndex,
+      totalSlides: this.slides.length,
+      slide: this.slideView(this.currentIndex),
+      passo: this.passo,
+      senza: this.senza?.vistaRelatore(this.currentIndex + 1, this.slides.length, this.inizioProssima()),
       domande: this.domande.vistaRelatore(now),
       filo: this.filo ? this.slides.indexOf(this.filo) + 1 : this.insieme ? this.currentIndex + 1 : null,
       insieme: this.insieme,
@@ -823,7 +848,14 @@ export interface LiveCommand {
     | 'torna-al-filo'
     | 'tempo-proponi'
     | 'tempo-conferma'
-    | 'tempo-annulla';
+    | 'tempo-annulla'
+    // Solo negli incontri senza slide (senzaSlideSala.ts).
+    | 'schermo-titolo'
+    | 'schermo-nero'
+    | 'schermo-messaggio'
+    | 'schermo-domanda'
+    | 'schermo-sondaggio'
+    | 'sondaggio-preparato';
   /** Per 'vai-a-slide' e 'vai-a-luogo': numero di slide 1-based (come lo direbbe un umano). */
   numero?: number;
   /** Per 'domanda-approva', 'domanda-scarta', 'slide-prepara' (domanda) e 'slide-mostra' (proposta). */
@@ -833,6 +865,8 @@ export interface LiveCommand {
   /** Per 'apri-sondaggio' e 'domanda-aggiungi'. */
   domanda?: string;
   opzioni?: string[];
+  /** Per 'schermo-messaggio'. */
+  testo?: string;
   /** Per 'tempo-proponi': quanti minuti restano a chi presenta. */
   minuti?: number;
 }
@@ -851,6 +885,8 @@ export type CommandResult = { ok: true } | { ok: false; message: string };
 
 /** Applica un comando di regia a una sessione; pura, testabile senza HTTP. */
 export function applyLiveCommand(session: LiveSession, command: LiveCommand): CommandResult {
+  const proprio = session.senza && comandoSenzaSlide(session, session.senza, command);
+  if (proprio) return proprio;
   switch (command.azione) {
     case 'vai-a-slide': {
       if (typeof command.numero !== 'number' || !Number.isInteger(command.numero)) {

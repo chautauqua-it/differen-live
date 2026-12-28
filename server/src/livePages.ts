@@ -17,7 +17,10 @@
 import { SEGUITO_RELATORE_CORPO, SEGUITO_RELATORE_SCRIPT, SEGUITO_RELATORE_TESTA, seguitoLiveAssets } from './seguitoRelatore.ts';
 import { readFileSync } from 'node:fs';
 import { SCHERMI_REGIA_CORPO, SCHERMI_REGIA_PULSANTE, SCHERMI_REGIA_SCRIPT, SCHERMI_REGIA_TESTA } from './schermiPagine.ts';
-import { LENTI_REGIA_CORPO, LENTI_REGIA_PULSANTE, LENTI_REGIA_SCRIPT } from './lentiPagina.ts';
+import { LENTI_REGIA_CORPO, LENTI_REGIA_PULSANTE, LENTI_REGIA_SCRIPT, LENTI_REGIA_TESTA } from './lentiPagina.ts';
+import {
+  SENZA_REGIA_COMANDI, SENZA_REGIA_ONDA, SENZA_REGIA_PANNELLI, SENZA_REGIA_POI, SENZA_REGIA_SCRIPT, SENZA_REGIA_TESTA, SENZA_SCHERMO_SCRIPT, SENZA_SCHERMO_TESTA, senzaSlideAssets,
+} from './senzaSlidePagine.ts';
 
 import { escapeHtml } from '../../client/src/renderer/render.ts';
 import type { MazzoPubblico } from './live.ts';
@@ -192,6 +195,10 @@ export function getScreenJs(): string {
     var slideEl = document.getElementById('dl-slide');
     if (!palco) { slideEl.textContent = ''; palco = DifferenPalco.crea(slideEl, { base: base, audio: true }); }
     ${COLORI_PAGINA_JS}
+    if (snapshot.senza) {
+      DifferenSenza.mostra(snapshot.senza, { poll: snapshot.poll, domandeAperte: snapshot.domande.aperte, qr: qrPath });
+      return;
+    }
     palco.mostra(snapshot);
     var counterEl = document.getElementById('dl-counter');
     counterEl.textContent = (snapshot.currentIndex + 1) + ' / ' + snapshot.totalSlides;
@@ -242,7 +249,7 @@ export function renderScreenPage(presentationId: string): string {
 <title>differen live! — schermo</title>
 <link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/schermo.css">
-</head>
+${SENZA_SCHERMO_TESTA}</head>
 <body>
 ${STATUS_BADGE_HTML}
 <div class="dl-screen-slide" id="dl-slide"><p class="dl-waiting">In attesa della presentazione…</p></div>
@@ -255,7 +262,7 @@ ${STATUS_BADGE_HTML}
 </div>
 <script type="application/json" id="dl-config">${config}</script>
 <script src="/live/assets/palco.js"></script>
-<script src="/live/assets/schermo.js"></script>
+${SENZA_SCHERMO_SCRIPT}<script src="/live/assets/schermo.js"></script>
 </body>
 </html>
 `;
@@ -399,6 +406,7 @@ export function getRelatoreJs(): string {
   var domandeToggle = document.getElementById('dl-domande-toggle');
   var filoBtn = document.getElementById('dl-filo');
   var domande = null;
+  var inOnda = null;
   var domandeRicevute = 0;
 
   function comanda(azione, extra) {
@@ -430,6 +438,7 @@ export function getRelatoreJs(): string {
       (d.approvata ? '' : bottone('domanda-approva', d.id, 'Approva', true)) +
       bottone('slide-prepara', d.id, 'Prepara slide', d.approvata, inCorso || !domande.preparazioneDisponibile) +
       (cfg.seguito ? bottone('seguito-prometti', d.id, 'Rispondo dopo') : '') +
+      (cfg.senzaSlide && d.approvata ? bottone('schermo-domanda', d.id, inOnda === d.id ? 'Sullo schermo ✓' : 'Mostra sullo schermo', true) : '') +
       bottone('domanda-scarta', d.id, 'Scarta') + '</div></div>';
   }
 
@@ -464,7 +473,8 @@ export function getRelatoreJs(): string {
       testo = 'Slide non riuscita';
     } else if (domande && domande.elenco.length > 0) {
       var attesa = domande.elenco.filter(function (d) { return !d.approvata; }).length;
-      testo = 'Domande (' + domande.elenco.length + (attesa ? ', ' + attesa + ' da approvare' : '') + ')';
+      testo = cfg.senzaSlide ? 'Domande' + (attesa ? ': ' + attesa + (attesa === 1 ? ' nuova' : ' nuove') : '')
+        : 'Domande (' + domande.elenco.length + (attesa ? ', ' + attesa + ' da approvare' : '') + ')';
     }
     domandeToggle.textContent = testo;
     domandeToggle.dataset.stato = p ? p.stato : '';
@@ -473,6 +483,7 @@ export function getRelatoreJs(): string {
 
   function renderDomande(snap) {
     domande = snap.domande;
+    inOnda = snap.senza ? snap.senza.domanda : null;
     domandeRicevute = Date.now();
     filoBtn.hidden = !snap.filo;
     if (snap.filo) filoBtn.textContent = '↩ Torna al filo (slide ' + snap.filo + ')';
@@ -480,7 +491,7 @@ export function getRelatoreJs(): string {
     var attesa = domande.elenco.filter(function (d) { return !d.approvata; });
     var visibili = domande.elenco.filter(function (d) { return d.approvata; });
     scrivi(document.getElementById('dl-domande-elenco'),
-      (domande.preparazioneDisponibile ? '' : '<div class="dl-meta">Preparazione delle slide non disponibile su questo servizio.</div>') +
+      (domande.preparazioneDisponibile || cfg.senzaSlide ? '' : '<div class="dl-meta">Preparazione delle slide non disponibile su questo servizio.</div>') +
       '<h2>Visibili al pubblico, in ordine di voti</h2>' + (visibili.map(schedaDomanda).join('') || '<div class="dl-meta">Nessuna.</div>') +
       '<h2>Da approvare: le vedi solo tu</h2>' + (attesa.map(schedaDomanda).join('') || '<div class="dl-meta">Nessuna.</div>'));
     document.getElementById('dl-opt-aperte').checked = domande.aperte;
@@ -513,7 +524,7 @@ export function getRelatoreJs(): string {
   });
 
   function schedaSalto(d) {
-    return '<li>Slide ' + d.numero + (d.titolo ? ': ' + escapeHtml(d.titolo) : '') + '</li>';
+    return '<li>' + (cfg.senzaSlide ? 'Punto ' : 'Slide ') + d.numero + (d.titolo ? ': ' + escapeHtml(d.titolo) : '') + '</li>';
   }
 
   function renderTempo(snap) {
@@ -541,7 +552,7 @@ export function getRelatoreJs(): string {
     var btn = e.target.closest('[data-azione]');
     if (!btn || btn.disabled) return;
     comanda(btn.dataset.azione, { id: btn.dataset.id }).then(function (ok) {
-      if (ok && btn.dataset.azione === 'slide-mostra') domandePanel.hidden = true;
+      if (ok && (btn.dataset.azione === 'slide-mostra' || btn.dataset.azione === 'schermo-domanda')) domandePanel.hidden = true;
       if (ok && btn.dataset.azione === 'slide-prepara') domandePanel.scrollTop = 0;
     });
   });
@@ -675,8 +686,9 @@ export function renderPresenterErrorPage(message: string): string {
 `;
 }
 
-export function renderPresenterPage(presentationId: string, regiaToken: string, opzioni: { seguito?: boolean } = {}): string {
-  const config = embedJson({ presentationId, regiaToken, ...(opzioni.seguito ? { seguito: true } : {}) });
+export function renderPresenterPage(presentationId: string, regiaToken: string, opzioni: { seguito?: boolean; senzaSlide?: boolean } = {}): string {
+  const senza = opzioni.senzaSlide === true;
+  const config = embedJson({ presentationId, regiaToken, ...(opzioni.seguito ? { seguito: true } : {}), ...(senza ? { senzaSlide: true } : {}) });
   return `<!DOCTYPE html>
 <html lang="it">
 <head>
@@ -686,8 +698,8 @@ export function renderPresenterPage(presentationId: string, regiaToken: string, 
 <link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/relatore.css">
 <link rel="stylesheet" href="/live/assets/ascolto.css">
-${SCHERMI_REGIA_TESTA}${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}</head>
-<body>
+${SCHERMI_REGIA_TESTA}${LENTI_REGIA_TESTA}${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}${senza ? SENZA_REGIA_TESTA : ''}</head>
+<body${senza ? ' class="dl-senza"' : ''}>
 <div class="dl-top-row">
   <div class="dl-mini-slide" id="dl-current"><div class="dl-mini-label" id="dl-current-label">In corso</div><div class="dl-mini-palco" id="dl-current-palco"></div></div>
   <div class="dl-mini-slide" id="dl-next"><div class="dl-mini-label" id="dl-next-label">Successiva</div><div class="dl-mini-palco" id="dl-next-palco"></div></div>
@@ -695,11 +707,10 @@ ${SCHERMI_REGIA_TESTA}${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}</head>
 <div class="dl-timer-row">
   <span class="dl-status-dot" id="dl-status-dot" title="connessione..."></span>
   <span class="dl-timer" id="dl-timer">00:00</span>
-  ${SCHERMI_REGIA_PULSANTE}
-  ${LENTI_REGIA_PULSANTE}
+  <div class="ln-riga">${SCHERMI_REGIA_PULSANTE}${LENTI_REGIA_PULSANTE}</div>
 </div>
-<div class="dl-notes" id="dl-notes"><span class="dl-note-empty">Nessuna nota per questa slide.</span></div>
-<div class="dl-nav-row">
+${senza ? SENZA_REGIA_ONDA : ''}<div class="dl-notes" id="dl-notes"><span class="dl-note-empty">Nessuna nota per questa slide.</span></div>
+${senza ? SENZA_REGIA_POI : ''}<div class="dl-nav-row">
   <button class="dl-nav-btn" id="dl-prev">⟵ Indietro</button>
   <button class="dl-nav-btn" id="dl-next-btn">Avanti ⟶</button>
 </div>
@@ -710,9 +721,8 @@ ${SCHERMI_REGIA_TESTA}${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}</head>
 <div class="dl-poll-row">
   <button class="dl-filo" id="dl-filo" hidden>↩ Torna al filo</button>
 </div>
-<div class="dl-poll-row">
-  <button class="dl-poll-toggle" id="dl-domande-toggle">Domande</button>
-  <button class="dl-poll-toggle" id="dl-poll-toggle">Sondaggio</button>
+${senza ? SENZA_REGIA_COMANDI : ''}<div class="dl-poll-row">
+${senza ? '' : '  <button class="dl-poll-toggle" id="dl-domande-toggle">Domande</button>\n'}  <button class="dl-poll-toggle" id="dl-poll-toggle">Sondaggio</button>
   <button class="dl-poll-toggle" id="dl-tempo-toggle">⏱ Tempo residuo</button>
 </div>
 ${opzioni.seguito ? SEGUITO_RELATORE_CORPO : ''}<div class="dl-domande-panel" id="dl-tempo-panel" hidden>
@@ -739,7 +749,7 @@ ${opzioni.seguito ? SEGUITO_RELATORE_CORPO : ''}<div class="dl-domande-panel" id
     <a id="dl-esporta" hidden download>Scarica le slide nate dal vivo (con note)</a>
   </div>
 </div>
-${SCHERMI_REGIA_CORPO}${LENTI_REGIA_CORPO}<div class="dl-poll-panel" id="dl-poll-panel">
+${SCHERMI_REGIA_CORPO}${LENTI_REGIA_CORPO}${senza ? SENZA_REGIA_PANNELLI : ''}<div class="dl-poll-panel" id="dl-poll-panel">
   <input type="text" id="dl-poll-domanda" placeholder="Domanda del sondaggio">
   <input type="text" id="dl-poll-opzioni" placeholder="Opzioni separate da virgola">
   <button id="dl-poll-apri">Apri sondaggio</button>
@@ -750,7 +760,7 @@ ${SCHERMI_REGIA_CORPO}${LENTI_REGIA_CORPO}<div class="dl-poll-panel" id="dl-poll
 <script src="/live/assets/palco.js"></script>
 <script src="/live/assets/ascolto.js"></script>
 <script src="/live/assets/relatore.js"></script>
-${SCHERMI_REGIA_SCRIPT}${LENTI_REGIA_SCRIPT}${opzioni.seguito ? SEGUITO_RELATORE_SCRIPT : ''}</body>
+${senza ? SENZA_REGIA_SCRIPT : ''}${SCHERMI_REGIA_SCRIPT}${LENTI_REGIA_SCRIPT}${opzioni.seguito ? SEGUITO_RELATORE_SCRIPT : ''}</body>
 </html>
 `;
 }
@@ -761,6 +771,7 @@ export function getVotaCss(): string {
   return `${BASE_CSS}
   body { display: flex; flex-direction: column; min-height: 100vh; padding: 1.2rem; align-items: stretch; gap: 1.6rem; height: auto; padding-top: 2.4rem; }
   #dl-vote-area:empty { display: none; }
+  .dl-titolo { margin: 0; font-size: 1.7rem; line-height: 1.2; }
   .dl-pubblico { display: flex; flex-direction: column; gap: 0.7rem; }
   .dl-pubblico-palco { aspect-ratio: 16 / 9; width: min(100%, (100vh - 5.5rem) * 16 / 9); align-self: center; border-radius: 0.6rem; border: 1px solid var(--panel); }
   .dl-pubblico-palco > div { height: 100%; border-radius: inherit; }
@@ -817,9 +828,12 @@ export function getVotaJs(): string {
   // (chiave domanda+opzioni), per non rimostrare i pulsanti dopo un refresh.
   var storageKey = 'dl-voted-' + cfg.presentationId;
 
-  function pollKey(poll) { return poll.question + '|' + poll.options.join(','); }
+  // Senza slide lo stesso sondaggio si può rilanciare: ogni lancio si vota di nuovo.
+  var lancio = '';
+  function pollKey(poll) { return poll.question + '|' + poll.options.join(',') + lancio; }
 
   function renderResults(poll, note) {
+    scheda = '';
     var total = poll.totalVotes || 0;
     var bars = poll.options.map(function (opt, i) {
       var votes = poll.votes[i] || 0;
@@ -834,7 +848,11 @@ export function getVotaJs(): string {
     DifferenPalco.misure(area);
   }
 
+  // Finché la scheda è la stessa non si rifà: il voto di un altro, a metà di un tocco, non deve far perdere il proprio.
+  var scheda = '';
   function renderBallot(poll) {
+    if (scheda === pollKey(poll)) return;
+    scheda = pollKey(poll);
     var buttons = poll.options.map(function (opt, i) {
       return '<button class="dl-vote-btn" data-i="' + i + '">' + escapeHtml(opt) + '</button>';
     }).join('');
@@ -859,7 +877,9 @@ export function getVotaJs(): string {
             renderResults(poll, 'Voto non valido, riprova.');
           }
         }).catch(function () {
-          area.innerHTML = '<p class="dl-waiting">Connessione assente, riprova.</p>';
+          scheda = '';
+          renderBallot(poll);
+          area.insertAdjacentHTML('beforeend', '<p class="dl-waiting" role="alert">Connessione assente: il voto non è partito, riprova.</p>');
         });
       });
     });
@@ -955,10 +975,19 @@ export function getVotaJs(): string {
 
   function onEvent(snapshot) {
     ${COLORI_PAGINA_JS}
-    renderSlide(snapshot);
-    renderDomande(snapshot.domande);
+    var senza = snapshot.senza;
     var poll = snapshot.poll;
-    if (!poll) { area.innerHTML = ''; return; }
+    if (senza) {
+      lancio = '|' + senza.lancio;
+      // Un sondaggio chiuso resta finché è sullo schermo, poi lascia il posto.
+      if (poll && !poll.open && senza.mostra !== 'sondaggio') poll = null;
+      var titoloEl = document.getElementById('dl-titolo');
+      titoloEl.textContent = senza.titolo;
+      titoloEl.hidden = false;
+      document.getElementById('dl-invito').hidden = !!poll || snapshot.domande.aperte;
+    } else renderSlide(snapshot);
+    renderDomande(snapshot.domande);
+    if (!poll) { area.innerHTML = ''; scheda = ''; return; }
     var already = false;
     try { already = localStorage.getItem(storageKey) === pollKey(poll); } catch (e) {}
     if (!poll.open) {
@@ -987,6 +1016,8 @@ export function renderVotePage(presentationId: string): string {
 </head>
 <body>
 ${STATUS_BADGE_HTML}
+<h1 class="dl-titolo" id="dl-titolo" hidden></h1>
+<p class="dl-waiting" id="dl-invito" hidden>Tieni aperta questa pagina: qui compaiono i sondaggi e, quando si aprono, le domande.</p>
 <div id="dl-vote-area"><p class="dl-waiting">In attesa della presentazione…</p></div>
 <section class="dl-pubblico" id="dl-pubblico" aria-label="La slide" hidden>
   <div class="dl-pubblico-palco" id="dl-pubblico-palco"></div>
@@ -1170,5 +1201,6 @@ export function liveAssets(): Record<string, LiveAsset> {
     'vota.css': { contentType: 'text/css; charset=utf-8', body: getVotaCss() },
     'vota.js': { contentType: 'text/javascript; charset=utf-8', body: getVotaJs() },
     ...seguitoLiveAssets(),
+    ...senzaSlideAssets(),
   };
 }

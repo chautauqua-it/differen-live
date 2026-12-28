@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { getScreenCss } from './livePages.ts';
 import { LUNGHEZZA_CODICE, MAX_MINUTI_TIMER } from './schermi.ts';
+import { SENZA_SCHERMO_SCRIPT, SENZA_SCHERMO_TESTA } from './senzaSlidePagine.ts';
 
 /** I browser dei televisori meno recenti non conoscono `inset`: senza queste righe il palco non avrebbe misura. */
 function senzaInset(css: string): string {
@@ -27,7 +28,7 @@ export function renderSchermoPage(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>differen live! — collega questo schermo</title>
 <link rel="stylesheet" href="/schermo/assets/palco.css">
-<link rel="stylesheet" href="/schermo/assets/schermo.css">
+${SENZA_SCHERMO_TESTA}<link rel="stylesheet" href="/schermo/assets/schermo.css">
 </head>
 <body>
 <div class="dl-screen-slide" id="sc-palco"></div>
@@ -58,7 +59,7 @@ export function renderSchermoPage(): string {
 </main>
 <div class="sc-parola" id="sc-parola" hidden><span>Schermo collegato</span><strong id="sc-parola-testo"></strong></div>
 <script src="/live/assets/palco.js"></script>
-<script src="/schermo/assets/schermo.js"></script>
+${SENZA_SCHERMO_SCRIPT}<script src="/schermo/assets/schermo.js"></script>
 </body>
 </html>
 `;

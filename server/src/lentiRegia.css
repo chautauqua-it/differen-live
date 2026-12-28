@@ -1,0 +1,12 @@
+/* I pulsanti accanto al tempo, uno di fianco all'altro. */
+.ln-riga { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; margin-left: auto; }
+.ln-riga .sc-apri { position: static; transform: none; padding: 0 0.8rem; }
+#ln-pannello { z-index: 21; outline: none; }
+#ln-pannello p { margin: 0; }
+#ln-pannello .dl-meta + .dl-azione { margin-top: 0.5rem; padding: 0.5rem 1rem; }
+#ln-pannello .dl-nuova .sc-campo-codice { font-size: 1.4rem; }
+.ln-permesso { display: flex; align-items: center; gap: 0.6rem; min-height: 2.6rem; line-height: 1.3; }
+.ln-permesso input { flex: 0 0 1.4rem; width: 1.4rem; height: 1.4rem; margin: 0; }
+.ln-voce strong { display: flex; align-items: center; gap: 0.5rem; font-size: 1.1rem; }
+.ln-voce .dl-azioni { flex-wrap: wrap; }
+.ln-voce a.dl-azione { display: flex; align-items: center; justify-content: center; text-decoration: none; }

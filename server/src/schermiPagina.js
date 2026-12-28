@@ -109,6 +109,7 @@
   }
 
   function svuota() {
+    window.DifferenSenza.nascondi();
     palcoEl.textContent = '';
     palcoEl.className = 'dl-screen-slide';
     palco = null;
@@ -147,6 +148,11 @@
   }
 
   function mostraScena(scena, base) {
+    if (scena.senza) {
+      colori(scena.aspetto.colori);
+      window.DifferenSenza.mostra(scena.senza, { poll: scena.poll, domandeAperte: scena.domandeAperte, qr: base + '/qr-voto.svg' });
+      return;
+    }
     window.DifferenPalco.completa(scena);
     if (!palco) palco = window.DifferenPalco.crea(palcoEl, { base: base });
     colori(scena.aspetto.colori);

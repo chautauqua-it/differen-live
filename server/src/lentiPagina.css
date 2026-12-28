@@ -1,0 +1,22 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; background: #000; color: #fff; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+p { margin: 0; }
+
+/* Il testo sta nella fascia centrale: tempo sopra, punto successivo sotto. */
+#ln-vista { height: 100%; display: flex; flex-direction: column; padding: 0.7rem 1rem; cursor: default; user-select: none; -webkit-user-select: none; }
+#ln-testa { display: flex; align-items: center; gap: 0.8rem; min-height: 1.6rem; font-size: 1.15rem; font-weight: 600; color: #c8c8c8; font-variant-numeric: tabular-nums; }
+#ln-pagina { margin-left: auto; color: #fff; }
+#ln-rete { font-size: 0.95rem; font-weight: 500; color: #ffb454; }
+#ln-rete::before { content: ''; display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: 0.4rem; border-radius: 50%; background: #ffb454; }
+#ln-corrente { flex: 1 1 0; min-height: 0; display: flex; align-items: center; overflow: hidden; margin: 0.3rem 0; }
+#ln-testo { width: 100%; font-size: 1.9rem; font-size: clamp(1.6rem, 6vw, 2.5rem); font-weight: 700; line-height: 1.25; white-space: pre-line; overflow-wrap: anywhere; }
+#ln-prossimo { min-height: 1.4rem; font-size: 1.05rem; color: #b0b0b0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+#ln-attesa { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.8rem; padding: 1rem; text-align: center; }
+#ln-spiega { font-size: 1.3rem; }
+#ln-codice { font-family: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 16vw; font-size: min(17vw, 38vh); font-weight: 700; line-height: 1.1; white-space: nowrap; }
+#ln-codice.ln-e-parola { font-family: inherit; font-size: min(14vw, 34vh); }
+#ln-parola { font-size: 1.05rem; color: #b0b0b0; }
+#ln-messaggio { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; padding: 1.2rem; background: #000; font-size: 1.4rem; font-weight: 600; text-align: center; }

@@ -26,7 +26,7 @@ import { creaImpostazioni, type Impostazioni } from './impostazioni.ts';
 import { creaVersioniApi, type VersioniApi } from './versioniApi.ts';
 import { creaContinuaApi, creaContinuaPubblico, richiestaDaStessaOrigine, type ContinuaApi, type ContinuaPubblico, type LimitiContinua } from './continuaApi.ts';
 import { creaGestioneApi, type ArchivioLink, type GestioneApi } from './gestioneApi.ts';
-import { ArchivioAppunti } from './senzaSlide.ts';
+import { ArchivioAppunti, slideDiIncontro } from './senzaSlide.ts';
 import type { ContinuaStore, GestoreDomandaGirata } from './continuaStore.ts';
 import { creaSeguito, type Seguito } from './seguitoApi.ts';
 import type { ConnettoreSeguito } from './seguitoEsporta.ts';
@@ -435,16 +435,19 @@ function indirizzo(req: IncomingMessage): URL | undefined {
 export function avviaLive(deps: HttpServerDeps, presentationId: string) {
   const parsed = loadParsedPresentation(deps.presentations, presentationId);
   if (!parsed || parsed.slides.length === 0) return undefined;
+  const senzaSlide = deps.cartellaPresentazioni ? new ArchivioAppunti(deps.cartellaPresentazioni).leggi(presentationId) : undefined;
   const session = deps.liveRegistry.create({
     presentationId,
-    slides: parsed.slides,
-    title: parsed.title,
+    slides: senzaSlide ? slideDiIncontro(senzaSlide) : parsed.slides,
+    title: senzaSlide?.titolo ?? parsed.title,
+    senzaSlide,
     regiaToken: generateRegiaToken(),
     domandaProvider: deps.modelli?.fornitore('dal-vivo', presentationId) ?? deps.domandaProvider,
     preparazioneTimeoutMs: deps.preparazioneTimeoutMs,
     colori: parsed.colori,
     marchio: parsed.marchio,
   });
+  if (senzaSlide) session.domande.impostaAperte(senzaSlide.domandeAperteAllAvvio);
   return { session, avvisi: parsed.avvisi };
 }
 
@@ -752,7 +755,7 @@ function handleRequest(
         sendHtml(res, 403, renderPresenterErrorPage('Token di regia mancante, scaduto, revocato o non valido.'));
         return;
       }
-      sendHtml(res, 200, renderPresenterPage(presentationId, token, { seguito: seguito !== undefined }), ascoltoApi?.disponibile ? { 'permissions-policy': CON_MICROFONO } : {});
+      sendHtml(res, 200, renderPresenterPage(presentationId, token, { seguito: seguito !== undefined, senzaSlide: session.senza !== undefined }), ascoltoApi?.disponibile ? { 'permissions-policy': CON_MICROFONO } : {});
       return;
     }
 

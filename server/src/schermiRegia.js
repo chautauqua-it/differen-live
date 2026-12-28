@@ -34,7 +34,7 @@
 
   function cosa(s) {
     if (!s.collegato) return 'Perso: riprende da solo appena torna la rete';
-    var testo = { segui: 'Segue le slide', nero: 'Nero', slide: 'Slide ' + s.dettaglio, immagine: 'Immagine ' + s.dettaglio, qr: 'QR voto e domande', timer: 'Timer da ' + s.dettaglio + ' min' }[s.modo];
+    var testo = { segui: cfg.senzaSlide ? 'Segue la sala' : 'Segue le slide', nero: 'Nero', slide: 'Slide ' + s.dettaglio, immagine: 'Immagine ' + s.dettaglio, qr: 'QR voto e domande', timer: 'Timer da ' + s.dettaglio + ' min' }[s.modo];
     return s.bloccato ? 'Bloccato · ' + testo : testo;
   }
   function trova(id) { return schermi.filter(function (s) { return s.id === id; })[0]; }
@@ -234,5 +234,6 @@
     e.preventDefault();
   });
 
+  if (cfg.senzaSlide) pannello.querySelector('[data-modo="segui"]').textContent = 'Segui la sala';
   aggiorna();
 })();

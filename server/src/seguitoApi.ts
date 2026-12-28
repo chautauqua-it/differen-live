@@ -61,11 +61,13 @@ export interface Seguito {
 
 type Dati = Record<string, unknown>;
 type Slide = NonNullable<VoceSeguito['slide']>;
-interface Sondaggio { poll: LivePollSnapshot; quando: string; slide: Slide }
+interface Sondaggio { poll: LivePollSnapshot; quando: string; slide: Slide | undefined }
 
 const risorsa = (nome: string): string => readFileSync(new URL(`./${nome}`, import.meta.url), 'utf8');
 
-function slideAperta(s: LiveSession): Slide {
+function slideAperta(s: LiveSession): Slide | undefined {
+  // Senza slide non c'è un numero da riferire: direbbe solo come sono divisi gli appunti.
+  if (s.senza) return undefined;
   const { currentIndex, slide } = s.viewerSnapshot();
   return { numero: currentIndex + 1, ...(slide.title ? { titolo: slide.title } : {}) };
 }

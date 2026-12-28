@@ -79,6 +79,7 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
   const risorse: Record<string, { tipo: string; corpo: string }> = {
     'gestione.js': { tipo: 'text/javascript; charset=utf-8', corpo: risorsa('gestionePagina.js') },
     'gestione.css': { tipo: 'text/css; charset=utf-8', corpo: risorsa('continuaPagina.css') },
+    'appunti.css': { tipo: 'text/css; charset=utf-8', corpo: risorsa('gestioneAppunti.css') },
   };
   const sessioni = new Map<string, { csrf: string; creata: number; vista: number }>();
   const accessiPerIp = new RateLimiter(5, 60_000);
@@ -99,9 +100,13 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
     (req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '') +
     (durata === undefined ? '' : `; Max-Age=${durata}`);
 
+  /** Più di così non serve a un comando, ma gli appunti di una serata intera sono lunghi. */
+  const MAX_CORPO_APPUNTI = 400_000;
+
   function stato(req: IncomingMessage) {
     const base = `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`;
     const link = deps.archivioLink.elenco();
+    const appunti = new Map((deps.archivioAppunti?.elenco() ?? []).map((a) => [a.id, a]));
     return {
       presentazioni: (deps.presentations.elenco?.() ?? []).map((id) => {
         const p = encodeURIComponent(id);
@@ -110,11 +115,12 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
         const prova = deps.salaProvaRegistry?.get(id);
         return {
           id,
-          senzaSlide: deps.archivioAppunti?.eAppunti(id) === true,
+          senzaSlide: appunti.has(id),
+          titolo: appunti.get(id)?.titolo ?? null,
           live: live ? { schermo: `${base}/live/${p}/schermo`, vota: `${base}/live/${p}/vota`, ...(regia ? { relatore: `${base}/live/${p}/relatore?token=${regia}` } : {}) } : null,
           prova: prova?.isToken(prova.token) ? `${base}/prova/${p}/relatore?token=${prova.token}` : null,
-          versioni: deps.cartellaPresentazioni ? `${base}/versioni/${p}` : null,
-          continua: deps.continuaStore ? `${base}/continua/${p}` : null,
+          versioni: deps.cartellaPresentazioni && !appunti.has(id) ? `${base}/versioni/${p}` : null,
+          continua: deps.continuaStore && !appunti.has(id) ? `${base}/continua/${p}` : null,
           seguito: deps.seguitoStore ? `${base}/seguito/${p}` : null,
           link: link.filter((l) => l.presentationId === id).map((l) => {
             const revocato = deps.store.isRevoked(id, l.id);
@@ -123,7 +129,7 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
         };
       }),
       modelli: deps.modelli ? `${base}/impostazioni/modelli` : null,
-      appunti: deps.archivioAppunti?.elenco() ?? [],
+      appunti: [...appunti.values()],
       appuntiDisponibile: deps.archivioAppunti !== undefined,
     };
   }
@@ -132,6 +138,8 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
     createSignedLink(deps.secret, { presentationId: l.presentationId, recipientId: l.id, recipientName: l.nome, issuedAt: l.creato, expiresAt: l.scade });
 
   function esegui(id: string, azione: string, dati: Record<string, unknown>): void {
+    // Senza slide non c'è nulla da provare o da mandare: un link mostrerebbe una pagina vuota.
+    if ((azione === 'prova' || azione === 'link') && deps.archivioAppunti?.eAppunti(id)) throw new RifiutoGestione('un incontro senza slide non ha sala di prova né link personali');
     if (azione === 'chiudi') {
       deps.liveRegistry.delete(id);
     } else if (azione === 'avvia') {
@@ -197,7 +205,8 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
       if (!richiestaDaStessaOrigine(req)) return no(403, 'richiesta da un altro sito');
       if (azione === 'accesso' && !accessiPerIp.check(clientIpFrom(req)).allowed) return no(429, 'Troppi tentativi: riprova tra un minuto.');
       if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) return no(415, 'atteso JSON');
-      const letto = await readJsonBodyLimited(req);
+      const conosciuto = chiaveValida(req.headers['x-admin-key']) || sessioni.has(parseCookies(req.headers.cookie)[COOKIE] ?? '');
+      const letto = await readJsonBodyLimited(req, azione === 'appunti/salva' && conosciuto ? MAX_CORPO_APPUNTI : undefined);
       if (!letto.ok) return no(letto.reason === 'too-large' ? 413 : 400, 'richiesta non valida');
       dati = letto.body;
     } else if (metodo !== 'GET') return no(405, 'metodo non ammesso');

@@ -1,0 +1,59 @@
+/* La vista del relatore senza slide: appunti grandi, comandi per il pubblico
+   sotto il pollice, e sempre in vista ciò che la sala sta guardando. */
+.dl-senza { height: 100vh; height: 100dvh; }
+/* Ciò che parla di slide qui non serve. */
+.dl-senza .dl-top-row, .dl-senza .dl-tela-riga, .dl-senza #dl-poll-panel, .dl-senza #dl-poll-toggle, .dl-senza .dl-poll-row:has(> #dl-filo), .dl-senza [data-azione^="slide-"], .dl-senza #dl-esporta,
+.dl-senza [data-scegli="slide"], .dl-senza [data-scegli="immagine"] { display: none !important; }
+.dl-senza .sc-griglia .dl-azione[data-scegli="timer"] { grid-column: span 6; }
+.dl-senza #dl-domande-panel .dl-azioni { flex-wrap: wrap; }
+.dl-senza #dl-domande-panel [data-azione="schermo-domanda"] { flex: 1 0 100%; }
+
+.sz-onda { display: flex; align-items: center; gap: 0.7rem; min-height: 3.3rem; padding: 0.4rem 0.8rem; border-radius: 0.6rem; border: 2px solid var(--accent-dark); }
+.sz-onda i { flex: 0 0 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--muted); }
+.sz-onda-testo { flex: 1; }
+.sz-onda small { display: block; color: var(--muted); font-size: 0.8rem; }
+.sz-onda span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; line-height: 1.25; }
+.sz-onda .dl-azione { flex: 0 0 auto; padding: 0 1rem; }
+.sz-onda[data-mostra="sondaggio"], .sz-onda[data-mostra="domanda"], .sz-onda[data-mostra="messaggio"] { border-color: var(--danger); background: rgba(224, 108, 117, 0.14); }
+.sz-onda[data-mostra="sondaggio"] i, .sz-onda[data-mostra="domanda"] i, .sz-onda[data-mostra="messaggio"] i { background: var(--danger); }
+.sz-onda[data-mostra="nero"] { border-color: var(--fg); background: #000; }
+.sz-avviso { margin: 0; }
+
+.sz-punto { color: var(--muted); font-size: 0.9rem; margin-bottom: -0.3rem; }
+.dl-senza .dl-notes { min-height: 5.5rem; font-size: clamp(1.45rem, 6vw, 2.2rem); font-weight: 600; line-height: 1.35; }
+.dl-senza .dl-notes p { margin: 0 0 0.35em; }
+.sz-poi { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex-shrink: 0; overflow: hidden; padding: 0 0.2rem; color: var(--muted); font-size: 1.05rem; line-height: 1.35; }
+
+.sz-comandi { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; }
+.sz-comando, .sz-comando.dl-poll-toggle { grid-column: span 2; min-height: 3.6rem; padding: 0.3rem; font-size: 1.05rem; font-weight: 600; line-height: 1.15; border-radius: 0.6rem; border: 2px solid var(--accent); background: var(--panel); color: var(--fg); }
+.sz-comando:nth-child(n + 4) { grid-column: span 3; }
+.sz-comando[aria-pressed="true"], .sz-comando.dl-poll-toggle[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: #111; }
+/* Il titolo è lo stato di riposo: acceso, ma senza l'allarme di ciò che è in onda. */
+#sz-titolo[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); }
+.dl-senza .dl-nav-btn:disabled { opacity: 0.35; }
+.dl-senza .dl-poll-row .dl-poll-toggle { padding: 0.55rem 0.3rem; font-size: 0.92rem; }
+
+.sz-pannello { outline: none; }
+.sz-pannello form { display: flex; flex-direction: column; gap: 0.6rem; }
+.sz-pannello .dl-avviso:empty { display: none; }
+.sz-pannello .dl-avviso { margin: 0; }
+.sz-pannello input, .sz-pannello textarea { width: 100%; min-height: 3rem; padding: 0.7rem; font: inherit; font-size: 1.05rem; border-radius: 0.5rem; border: 1px solid var(--accent-dark); background: var(--panel); color: var(--fg); }
+.sz-pannello form .dl-azione { flex: 0 0 auto; min-height: 3.4rem; font-size: 1.1rem; }
+.sz-preparato { display: block; width: 100%; min-height: 3.8rem; margin-top: 0.5rem; padding: 0.7rem 0.9rem; text-align: left; font-size: 1.1rem; font-weight: 600; border-radius: 0.6rem; border: 2px solid var(--accent); background: var(--panel); color: var(--fg); }
+.sz-preparato small { display: block; margin-top: 0.2rem; color: var(--muted); font-size: 0.9rem; font-weight: 400; }
+.sz-attuale-domanda { font-weight: 600; font-size: 1.1rem; }
+#sz-attuale .dl-bar-row { margin-top: 0.5rem; font-size: 1rem; }
+#sz-attuale .dl-azioni { flex-wrap: wrap; }
+.dl-senza .sz-aperte { flex: 0 0 auto; min-height: 3.2rem; }
+.sz-aperte[data-aperte="si"] { border-color: var(--ok); }
+
+@media (min-width: 900px) {
+  body.dl-senza { display: flex; max-width: 60rem; margin: 0 auto; padding: 1.2rem; }
+  .dl-senza .dl-domande-panel { width: 100%; max-width: 60rem; left: 50%; transform: translateX(-50%); border: none; }
+  .dl-senza .dl-notes { font-size: 2.2rem; }
+}
+/* Telefoni bassi, o girati: scorre la pagina, gli appunti non si schiacciano. */
+@media (max-height: 640px) {
+  .dl-senza { height: auto; min-height: 100vh; }
+  .dl-senza .dl-notes { flex: 1 0 auto; }
+}

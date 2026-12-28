@@ -86,9 +86,30 @@
     $('senza-slide-id').value = def ? def.id : '';
     $('senza-slide-titolo').value = def ? def.titolo : '';
     $('senza-slide-punti').value = def ? def.punti.join('\n\n') : '';
-    $('senza-slide-sondaggi').value = def ? def.sondaggi.map(function (s) { return s.domanda + ' | ' + s.opzioni.join(', '); }).join('\n') : '';
+    $('senza-slide-sondaggi').textContent = '';
+    (def ? def.sondaggi : []).forEach(aggiungiSondaggio);
     $('senza-slide-domande').checked = !!(def && def.domandeAperteAllAvvio);
     $('senza-slide-titolo').focus();
+  }
+  function aggiungiSondaggio(s) {
+    var d = crea('div', undefined, 'sondaggio');
+    var campo = function (etichetta, tag, valore) {
+      var l = crea('label', etichetta);
+      var i = crea(tag);
+      i.value = valore;
+      l.appendChild(i);
+      d.appendChild(l);
+      return i;
+    };
+    var domanda = campo('Domanda', 'input', s ? s.domanda : '');
+    domanda.maxLength = 300;
+    campo('Opzioni, una per riga (almeno due)', 'textarea', s ? s.opzioni.join('\n') : '').rows = 4;
+    var togli = crea('button', 'Togli questo sondaggio', 'pericolo');
+    togli.type = 'button';
+    togli.addEventListener('click', function () { d.remove(); });
+    d.appendChild(togli);
+    $('senza-slide-sondaggi').appendChild(d);
+    return domanda;
   }
   function chiudiFormAppunti() {
     $('senza-slide-form').hidden = true;
@@ -97,7 +118,7 @@
 
   function scheda(p) {
     var s = crea('section');
-    s.appendChild(crea('h2', p.id + (p.senzaSlide ? ' (senza slide)' : '')));
+    s.appendChild(crea('h2', p.senzaSlide ? p.titolo + ' (senza slide)' : p.id));
     if (p.senzaSlide) {
       riga(s, [
         bottone('Modifica appunti', p.id, '__modifica', null),
@@ -105,17 +126,18 @@
       ]);
     }
     if (p.live) {
-      s.appendChild(crea('p', p.live.relatore ? 'Sala aperta: chiunque abbia l’indirizzo vede la slide corrente.' : 'Sala aperta, ma la regia è scaduta: chiudila e riaprila.'));
-      riga(s, [p.live.relatore && apri('Guida la presentazione', p.live.relatore), apri('Schermo', p.live.schermo), apri('Voto e domande', p.live.vota)]);
+      s.appendChild(crea('p', p.live.relatore ? p.senzaSlide ? 'Sala aperta. Gli appunti si vedono solo nella regia; se li modifichi, valgono dalla prossima apertura.' : 'Sala aperta: chiunque abbia l’indirizzo vede la slide corrente.' : 'Sala aperta, ma la regia è scaduta: chiudila e riaprila.'));
+      riga(s, [p.live.relatore && apri(p.senzaSlide ? 'Apri la regia' : 'Guida la presentazione', p.live.relatore), apri('Schermo', p.live.schermo), apri('Voto e domande', p.live.vota)]);
       riga(s, [bottone('Chiudi la sala', p.id, 'chiudi', {}, p.seguito ? 'Chiudere la sala? Domande senza risposta ed esiti dei sondaggi passano alla pagina Seguito.' : 'Chiudere la sala? Voti e domande di questa sessione si perdono.', 'pericolo')]);
     } else riga(s, [bottone('Apri la sala', p.id, 'avvia', {}, '', 'primario')]);
     riga(s, [
-      p.prova ? apri('Sala di prova', p.prova) : bottone('Prepara la sala di prova', p.id, 'prova'),
+      p.senzaSlide ? null : p.prova ? apri('Sala di prova', p.prova) : bottone('Prepara la sala di prova', p.id, 'prova'),
       p.versioni && apri('Versioni', p.versioni),
       p.seguito && apri('Seguito', p.seguito),
       p.continua && apri('Domande dopo l’incontro', p.continua),
     ]);
 
+    if (p.senzaSlide) return s;
     var det = crea('details');
     det.open = p.link.length > 0 || !!bozze[p.id];
     det.appendChild(crea('summary', 'Link personali (' + p.link.length + ')'));
@@ -162,14 +184,14 @@
     d.presentazioni.forEach(function (p) { el.appendChild(scheda(p)); });
   }
 
-  function righeSondaggi(testo) {
-    return testo.split('\n').map(function (r) { return r.trim(); }).filter(Boolean).map(function (r) {
-      var parti = r.split('|');
-      return { domanda: (parti[0] || '').trim(), opzioni: (parti[1] || '').split(',').map(function (o) { return o.trim(); }).filter(Boolean) };
-    });
+  function leggiSondaggi() {
+    return Array.prototype.map.call(document.querySelectorAll('.sondaggio'), function (d) {
+      return { domanda: d.querySelector('input').value.trim(), opzioni: d.querySelector('textarea').value.split('\n').map(function (o) { return o.trim(); }).filter(Boolean) };
+    }).filter(function (s) { return s.domanda || s.opzioni.length; });
   }
   if ($('senza-slide-nuovo')) {
     $('senza-slide-nuovo').addEventListener('click', function () { apriFormAppunti(null); });
+    $('senza-slide-aggiungi').addEventListener('click', function () { aggiungiSondaggio(null).focus(); });
     $('senza-slide-annulla').addEventListener('click', chiudiFormAppunti);
     $('senza-slide-form').addEventListener('submit', function (ev) {
       ev.preventDefault();
@@ -178,7 +200,7 @@
         id: id,
         titolo: $('senza-slide-titolo').value,
         punti: $('senza-slide-punti').value.split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean),
-        sondaggi: righeSondaggi($('senza-slide-sondaggi').value),
+        sondaggi: leggiSondaggi(),
         domandeAperteAllAvvio: $('senza-slide-domande').checked,
       };
       var b = ev.target.querySelector('button[type=submit]');

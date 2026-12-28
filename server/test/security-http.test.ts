@@ -285,7 +285,9 @@ test('Sicurezza: revocare il token di regia chiude anche lo stream SSE /regia gi
 
     // Il prossimo heartbeat (30ms) rivaluta isStillAuthorized, lo trova
     // falso e chiude lo stream: la lettura successiva deve terminare (done).
-    const next = await readOneSseEventOrClose(reader);
+    // Prima possono esserci battiti partiti mentre la revoca era in viaggio: pochi, mai senza fine.
+    let next = await readOneSseEventOrClose(reader);
+    for (let i = 0; next !== null && i < 20; i += 1) next = await readOneSseEventOrClose(reader);
     assert.equal(next, null, 'lo stream deve chiudersi da solo dopo la revoca, non restare aperto a oltranza');
 
     controller.abort();

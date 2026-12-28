@@ -12,6 +12,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
+import type { SenzaPubblica } from './senzaSlideSala.ts';
 import type { AspettoPubblico, CommandResult, ImmagineScelta, LivePollSnapshot, LiveSession, LiveSlideView, TelaPubblica } from './live.ts';
 
 /** Consonanti maiuscole: niente O/0, I/1 e niente parole per caso; sul telefono non serve cambiare tastiera. */
@@ -47,6 +48,8 @@ export interface Scena {
   poll?: LivePollSnapshot;
   /** Il pubblico può fare domande: lo schermo mostra il QR. */
   domandeAperte: boolean;
+  /** Incontro senza slide: che cosa è in onda, al posto della slide. */
+  senza?: SenzaPubblica;
 }
 
 type Contenuto =
@@ -129,12 +132,12 @@ export class Schermo extends EventEmitter {
     if (this.modo === 'nero') return { mostra: 'nero' };
     if (this.modo === 'slide' && this.scelta && 'scena' in this.scelta) return { mostra: 'scena', scena: this.scelta.scena };
     if (this.modo === 'immagine' && this.scelta && 'file' in this.scelta) return { mostra: 'immagine', file: this.scelta.file };
-    const { currentIndex, totalSlides, slide, passo, aspetto, tela, poll, domande } = session.viewerSnapshot();
+    const { currentIndex, totalSlides, slide, passo, aspetto, tela, poll, domande, senza } = session.viewerSnapshot();
     if (this.modo === 'qr') return { mostra: 'qr', aspetto };
     if (this.modo === 'timer') return { mostra: 'timer', restaSecondi: Math.max(0, Math.ceil((this.fineTimer - Date.now()) / 1000)), aspetto };
     return {
       mostra: 'scena',
-      scena: { currentIndex, totalSlides, slide: { ...slide, text: '' }, passo, aspetto, ...(tela ? { tela } : {}), ...(poll ? { poll } : {}), domandeAperte: domande.aperte },
+      scena: { currentIndex, totalSlides, slide: { ...slide, text: '' }, passo, aspetto, ...(tela ? { tela } : {}), ...(poll ? { poll } : {}), domandeAperte: domande.aperte, ...(senza ? { senza } : {}) },
     };
   }
 

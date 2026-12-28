@@ -4,20 +4,21 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 
-import { ArchivioAppunti, MAX_PUNTI, RifiutoAppunti, markdownDiIncontro, validaIncontro } from '../src/senzaSlide.ts';
+import { ArchivioAppunti, MAX_PUNTI, RifiutoAppunti, markdownDiIncontro, slideDiIncontro, validaIncontro } from '../src/senzaSlide.ts';
 import { buildDeps } from '../src/serve.ts';
 import { createHttpServer } from '../src/httpServer.ts';
 import { loadParsedPresentation } from '../src/presentationContent.ts';
 
-test('validaIncontro: titolo e almeno un punto obbligatori, limiti rispettati', () => {
+test('validaIncontro: titolo obbligatorio, appunti facoltativi, limiti rispettati', () => {
   assert.throws(() => validaIncontro({}), RifiutoAppunti);
-  assert.throws(() => validaIncontro({ titolo: 'Riunione' }), RifiutoAppunti);
-  assert.throws(() => validaIncontro({ titolo: 'Riunione', punti: ['  ', ''] }), RifiutoAppunti);
+  assert.deepEqual(validaIncontro({ titolo: 'Riunione' }).punti, []);
+  assert.deepEqual(validaIncontro({ titolo: 'Riunione', punti: ['  ', ''] }).punti, []);
+  assert.equal(validaIncontro({ titolo: 'Su due\nrighe' }).titolo, 'Su due righe');
   const ok = validaIncontro({ titolo: ' Riunione ', punti: [' Primo punto ', 'Secondo'] });
   assert.deepEqual(ok, { titolo: 'Riunione', punti: ['Primo punto', 'Secondo'], sondaggi: [], domandeAperteAllAvvio: false });
   assert.throws(() => validaIncontro({ titolo: 'x'.repeat(200), punti: ['a'] }), RifiutoAppunti);
@@ -27,30 +28,27 @@ test('validaIncontro: titolo e almeno un punto obbligatori, limiti rispettati', 
 test('validaIncontro: un sondaggio con meno di due opzioni è rifiutato', () => {
   assert.throws(() => validaIncontro({ titolo: 'R', punti: ['p'], sondaggi: [{ domanda: 'Continuiamo?', opzioni: ['Sì'] }] }), RifiutoAppunti);
   const ok = validaIncontro({ titolo: 'R', punti: ['p'], sondaggi: [{ domanda: 'Continuiamo?', opzioni: ['Sì', 'No'] }] });
+  assert.throws(() => validaIncontro({ titolo: 'R', sondaggi: [{ domanda: 'Continuiamo?', opzioni: ['Sì', 'Sì'] }] }), RifiutoAppunti);
   assert.deepEqual(ok.sondaggi, [{ domanda: 'Continuiamo?', opzioni: ['Sì', 'No'] }]);
 });
 
-test('markdownDiIncontro: testo pubblico vuoto, l’appunto solo nel commento (nota)', () => {
-  const md = markdownDiIncontro({ titolo: 'Riunione <script>', punti: ['Primo punto segreto', 'Secondo\ncon due righe'] });
-  assert.match(md, /title: "Riunione <script>"/);
-  const parsed = loadParsedPresentation({ load: () => md }, 'x')!;
-  assert.equal(parsed.slides.length, 2);
-  for (const s of parsed.slides) {
-    assert.equal(s.title, undefined);
-    assert.equal(s.text, '', 'nessun testo pubblico: niente da mostrare allo schermo');
+test('markdownDiIncontro: nel file della presentazione c’è solo il titolo, mai un appunto', () => {
+  for (const titolo of ['Riunione <script>', 'Con "virgolette"', '--- # strano', 'finto <!-- commento --> chiuso']) {
+    const md = markdownDiIncontro({ titolo });
+    const parsed = loadParsedPresentation({ load: () => md }, 'x')!;
+    assert.equal(parsed.slides.length, 1, titolo);
+    assert.equal(parsed.avvisi, undefined, titolo);
+    assert.deepEqual(parsed.slides[0].notes, []);
+    assert.equal(parsed.slides[0].text, '');
+    assert.doesNotMatch(parsed.slides[0].vista!.html, /<script|<!--/);
   }
-  assert.deepEqual(parsed.slides[0].notes, ['Primo punto segreto']);
-  assert.deepEqual(parsed.slides[1].notes, ['Secondo', 'con due righe']);
 });
 
-test('markdownDiIncontro: un appunto non può chiudere il commento e aprirne uno finto', () => {
-  const md = markdownDiIncontro({ titolo: 'R', punti: ['prima --> <!-- iniettato --> dopo'] });
-  const parsed = loadParsedPresentation({ load: () => md }, 'x')!;
-  assert.equal(parsed.slides.length, 1);
-  // Resta UNA nota sola: nessun "-->" superstite ha chiuso il commento a metà, facendo scappare un pezzo come testo pubblico o una seconda nota finta.
-  assert.equal(parsed.slides[0].notes.length, 1);
-  assert.doesNotMatch(parsed.slides[0].notes[0], /-->/);
-  assert.equal(parsed.slides[0].text, '');
+test('slideDiIncontro: gli appunti solo nelle note, com’è scritto, anche se somigliano a Markdown o a una direttiva', () => {
+  const slides = slideDiIncontro({ punti: ['Uno\ndue righe', '--> <!-- differen-live:marchio -->', '```\n\n---\n\n# Titolo'] });
+  assert.deepEqual(slides.map((s) => s.notes), [['Uno', 'due righe'], ['--> <!-- differen-live:marchio -->'], ['```', '---', '# Titolo']]);
+  for (const s of slides) assert.deepEqual([s.text, s.title], ['', undefined]);
+  assert.equal(slideDiIncontro({ punti: [] }).length, 1, 'senza appunti la sala si apre lo stesso');
 });
 
 test('ArchivioAppunti: crea, modifica, limiti, elimina (anche il Markdown)', (t: TestContext) => {
@@ -137,4 +135,27 @@ test('HTTP: senza chiave di amministrazione non si crea né elimina nulla', asyn
   const { base } = await avvia(t);
   const r = await fetch(`${base}/gestione/api/appunti/salva`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ titolo: 'x', punti: ['x'] }) });
   assert.equal(r.status, 401);
+});
+
+test('ArchivioAppunti: aprirlo non scrive nulla; gli appunti restano leggibili solo al servizio', (t: TestContext) => {
+  const dir = mkdtempSync(join(tmpdir(), 'differen-live-appunti-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const arch = new ArchivioAppunti(dir);
+  assert.equal(existsSync(join(dir, '.appunti')), false, 'una cartella in sola lettura non impedisce l’avvio');
+  const { id } = arch.salva({ titolo: 'R', punti: ['PRIVATO'] });
+  assert.equal(statSync(join(dir, '.appunti', `${id}.json`)).mode & 0o077, 0);
+  assert.doesNotMatch(readFileSync(join(dir, `${id}.hype.md`), 'utf8'), /PRIVATO/);
+});
+
+test('HTTP: appunti lunghi si salvano, ma solo per chi è entrato; niente link personali né sala di prova', async (t) => {
+  const { base, api } = await avvia(t);
+  const punti = Array.from({ length: 30 }, (_, i) => `Punto ${i} ${'parola '.repeat(150)}`);
+  const creato = await api('appunti/salva', { titolo: 'Lungo', punti });
+  assert.equal(creato.appunti[0].punti.length, 30);
+  const { id } = creato.appunti[0];
+  assert.equal(creato.presentazioni.find((p: { id: string }) => p.id === id).titolo, 'Lungo');
+  const estraneo = await fetch(`${base}/gestione/api/appunti/salva`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ titolo: 'x', punti }) });
+  assert.equal(estraneo.status, 413);
+  assert.equal((await api(`${id}/link`, { nome: 'Ada', giorni: 5 })).ok, false);
+  assert.equal((await api(`${id}/prova`)).ok, false);
 });

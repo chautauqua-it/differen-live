@@ -36,7 +36,7 @@ test('vistaLentiDi: solo le note correnti, mai il testo pubblico/HTML/domande', 
   const vista = vistaLentiDi(s, lente);
   assert.deepEqual(vista.corrente, ['PUNTO-SEGRETO uno', 'seconda riga']);
   assert.equal(vista.frecce, false);
-  assert.deepEqual(Object.keys(vista).sort(), ['corrente', 'fine', 'frecce', 'prossimo', 'tempoSecondi', 'titolo']);
+  assert.deepEqual(Object.keys(vista).sort(), ['corrente', 'fine', 'frecce', 'prossimo', 'punto', 'tempoSecondi', 'titolo']);
 });
 
 test('revoca: il link smette di funzionare subito, la sala continua', () => {

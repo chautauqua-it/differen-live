@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>differen live! — Gestione</title>
 <link rel="stylesheet" href="/gestione/assets/gestione.css">
+<link rel="stylesheet" href="/gestione/assets/appunti.css">
 </head>
 <body>
 <a class="salta" href="#contenuto">Vai al contenuto</a>
@@ -24,19 +25,22 @@
     <p id="modelli"></p>
     <section id="senza-slide-sezione" hidden>
       <h2>Incontri senza slide</h2>
-      <p class="meta">Appunti personali al posto di una presentazione: lo schermo di sala non mostra mai gli appunti.</p>
+      <p class="meta">Parli con i tuoi appunti e coinvolgi il pubblico con sondaggi, domande e messaggi. Gli appunti li vedi solo tu: lo schermo di sala mostra il titolo e il QR per partecipare.</p>
       <button type="button" id="senza-slide-nuovo" class="primario">Nuovo incontro senza slide</button>
       <form id="senza-slide-form" hidden>
         <input type="hidden" id="senza-slide-id">
         <label for="senza-slide-titolo">Titolo</label>
         <input id="senza-slide-titolo" type="text" required maxlength="150">
-        <label for="senza-slide-punti">Appunti, un punto per riga vuota</label>
-        <textarea id="senza-slide-punti" rows="8" required placeholder="Primo punto, anche su più righe.
+        <label for="senza-slide-punti">Appunti (facoltativi): lascia una riga vuota fra un punto e l’altro</label>
+        <textarea id="senza-slide-punti" rows="10" placeholder="Primo punto, anche su più righe.
 
 Secondo punto."></textarea>
-        <label for="senza-slide-sondaggi">Sondaggi preparati (facoltativo): una riga per sondaggio, «domanda | opzione, opzione»</label>
-        <textarea id="senza-slide-sondaggi" rows="3" placeholder="Continuiamo? | Sì, No, Non so"></textarea>
-        <label><input type="checkbox" id="senza-slide-domande"> Il pubblico può fare domande fin dall'avvio</label>
+        <fieldset class="sondaggi">
+          <legend>Sondaggi preparati (facoltativi): dalla regia partono con un tocco</legend>
+          <div id="senza-slide-sondaggi"></div>
+          <button type="button" id="senza-slide-aggiungi">Aggiungi un sondaggio</button>
+        </fieldset>
+        <label class="spunta"><input type="checkbox" id="senza-slide-domande"> Il pubblico può fare domande fin dall’avvio</label>
         <div class="azioni">
           <button type="submit" class="primario">Salva</button>
           <button type="button" id="senza-slide-annulla">Annulla</button>

@@ -25,7 +25,9 @@ export interface VistaLenti {
   titolo: string;
   /** Punto/nota corrente: solo testo, già diviso in righe da chi lo ha scritto. */
   corrente: string[];
-  /** Prima riga del punto successivo, se c'è: serve a non essere colti impreparati. */
+  /** Posizione del punto: cambia quando si cambia punto, anche se il testo è uguale. */
+  punto: number;
+  /** Come comincia il punto successivo, se c'è: serve a non essere colti impreparati. */
   prossimo: string | null;
   tempoSecondi: number;
   frecce: boolean;
@@ -35,7 +37,10 @@ export interface VistaLenti {
 export interface Lente {
   readonly id: string;
   readonly token: string;
-  readonly frecce: boolean;
+  /** Può cambiare punto; la regia lo concede e lo toglie. */
+  frecce: boolean;
+  /** Pagine aperte adesso con questo link. */
+  collegamenti: number;
   readonly creata: Date;
   revocata: boolean;
 }
@@ -51,7 +56,8 @@ interface SalaLenti {
 class LenteInterna extends EventEmitter implements Lente {
   readonly id = randomBytes(6).toString('hex');
   readonly token = randomBytes(32).toString('base64url');
-  readonly frecce: boolean;
+  frecce: boolean;
+  collegamenti = 0;
   readonly creata: Date;
   revocata = false;
   constructor(frecce: boolean, creata: Date = new Date()) {
@@ -62,19 +68,65 @@ class LenteInterna extends EventEmitter implements Lente {
 }
 
 /** Costruisce lo stato pubblico della vista lenti da una sessione Live: mai nient'altro che note/titolo/tempo. */
-export function vistaLentiDi(session: LiveSession, lente: Pick<Lente, 'frecce'>): VistaLenti {
+export function vistaLentiDi(session: LiveSession, lente: { frecce: boolean }): VistaLenti {
   const snap = session.presenterSnapshot();
   return {
     titolo: snap.slide.title ?? session.title ?? '',
     corrente: snap.notes,
-    prossimo: snap.next?.title ?? (snap.next ? '…' : null),
+    punto: snap.currentIndex,
+    prossimo: session.inizioProssima(),
     tempoSecondi: snap.elapsedSeconds,
     frecce: lente.frecce,
     fine: false,
   };
 }
 
-export const VISTA_LENTI_FINE: VistaLenti = { titolo: '', corrente: [], prossimo: null, tempoSecondi: 0, frecce: false, fine: true };
+// --- Contratto per un'app sugli occhiali (LENTI.md) ------------------------
+
+/** Cambia solo se un'app già scritta smetterebbe di funzionare: i campi nuovi non contano. */
+export const VERSIONE_LENTI = 1;
+export const COLONNE_LENTI = { min: 12, normali: 32, max: 120 };
+
+/** Testo in righe di al massimo `colonne` caratteri, a capo fra le parole: nessuna parola si perde, una troppo lunga si spezza. */
+export function inRighe(testo: string, colonne: number): string[] {
+  const righe: string[] = [];
+  for (const scritta of testo.split('\n')) {
+    let riga: string[] = [];
+    for (const parola of scritta.split(/\s+/).filter(Boolean)) {
+      let lettere = Array.from(parola);
+      if (riga.length > 0 && riga.length + 1 + lettere.length > colonne) {
+        righe.push(riga.join(''));
+        riga = [];
+      }
+      if (riga.length > 0) riga.push(' ');
+      while (riga.length + lettere.length > colonne) {
+        const posto = colonne - riga.length;
+        righe.push([...riga, ...lettere.slice(0, posto)].join(''));
+        riga = [];
+        lettere = lettere.slice(posto);
+      }
+      riga.push(...lettere);
+    }
+    if (riga.length > 0) righe.push(riga.join(''));
+  }
+  return righe;
+}
+
+/** La vista per un'app: solo ciò che cambia con il punto, così un voto o una domanda non mandano nulla. */
+export function vistaAppDi(session: LiveSession, frecce: boolean, colonne: number) {
+  const { corrente, punto, prossimo } = vistaLentiDi(session, { frecce });
+  return {
+    v: VERSIONE_LENTI,
+    fase: 'sala' as const,
+    punto,
+    righe: inRighe(corrente.join('\n'), colonne),
+    poi: prossimo === null ? null : (inRighe(prossimo, colonne)[0] ?? '…'),
+    inizio: session.startedAt.getTime(),
+    frecce,
+  };
+}
+
+export const VISTA_LENTI_FINE: VistaLenti = { titolo: '', corrente: [], punto: 0, prossimo: null, tempoSecondi: 0, frecce: false, fine: true };
 
 /** Gestisce le viste lenti di tutte le sale: creazione, revoca, scadenza con la sessione. */
 export class GestoreLenti {
@@ -129,6 +181,15 @@ export class GestoreLenti {
     sala.lenti.delete(lente.id);
     this.totali = Math.max(0, this.totali - 1);
     lente.emit('change');
+  }
+
+  /** Concede o toglie avanti/indietro a un link già dato. */
+  permesso(session: LiveSession, id: string, frecce: boolean): boolean {
+    const lente = this.sale.get(session)?.lenti.get(id);
+    if (!lente) return false;
+    lente.frecce = frecce;
+    lente.emit('change');
+    return true;
   }
 
   /** La regia di `session` revoca un suo link lenti. Falso se non esiste più. */

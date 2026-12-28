@@ -84,54 +84,58 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 
 ## 1bis. «Senza slide» e «Vista lenti»
 
-- **Senza slide**: chi parla scrive appunti al posto di una presentazione
-  (`/gestione`, «Nuovo incontro senza slide»; `senzaSlide.ts`). Si riusa
-  l'intera macchina del canale Live, senza nessuna struttura dati nuova:
-  ogni punto degli appunti diventa una «slide» con **testo pubblico vuoto**
-  e l'appunto scritto come nota del relatore (`ParsedSlide.notes`). La
-  separazione è quindi quella già esistente fra testo pubblico e note, non
-  un controllo nuovo da rifare: lo schermo di sala azzera sempre `slide.text`
-  (`schermi.ts`), quindi non può mostrare un appunto per costruzione, non
-  per un controllo che si potrebbe dimenticare. La definizione (titolo,
-  punti, sondaggi preparati) si salva cifrata per nessun motivo particolare
-  (non sono segreti del server) ma con lo stesso file 0600 e scrittura
-  atomica degli altri archivi; si scrive anche un file Markdown Hype
-  equivalente nella `cartellaPresentazioni` (`<id>.hype.md`, con un commento
-  HTML per punto), così «avvia sala» riusa `avviaLive` senza nessuna
-  modifica a `live.ts`/`httpServer.ts`. Un appunto non può chiudere il
-  commento che lo contiene e iniettarne un altro: ogni `-->` nel testo è
-  neutralizzato prima di scrivere il file (`noteSicure`), con test dedicato.
-  Richiede `cartellaPresentazioni` configurata (stesso cancello di «Una
-  storia, molte versioni») e la chiave di amministrazione per creare,
-  modificare o eliminare un incontro.
-- **Vista lenti**: pagina di sola lettura per occhiali con display (o
-  qualunque browser), agganciata a una sala con un link opaco creato dalla
-  regia (`lenti.ts`/`lentiApi.ts`). Costruita campo per campo da
-  `vistaLentiDi`: **mai** l'HTML della slide, mai le domande, mai il token
-  di regia — solo titolo, le note della slide corrente (gli appunti, per
-  «senza slide»), il titolo della prossima slide e il tempo trascorso.
-  Funziona per qualunque presentazione (legge le note della slide corrente),
-  non solo per «senza slide».
-  - **Il link**: 256 bit casuali nel percorso (`/lenti/<token>`), come un
-    link personale (`/p/<link>`): nessun cookie, nessuna enumerazione
-    possibile, non c'è bisogno di un codice a sei lettere da indovinare
-    perché qui non lo si digita, lo si apre da un link/QR dato dalla regia.
-  - **Revoca**: immediata, dalla regia (`GET`/`POST /live/<id>/lenti`, solo
-    col token di regia nell'intestazione, mai nell'indirizzo); la SSE già
-    aperta riceve `{fine:true}` e si ferma entro il prossimo controllo.
-  - **Scadenza**: legata alla scadenza/revoca del token di regia della sala
-    (non ha una scadenza propria più lunga): chiusa la sala, ogni lente di
-    quella sala smette di rispondere.
-  - **Limiti anti-abuso**: `MAX_LENTI_PER_SALA` (8), `MAX_LENTI_TOTALI` (200)
-    in tutto il processo, limite di frequenza per IP su creazione/lettura/
-    comando (stesso schema di `schermi.ts`).
-  - **Avanti/indietro**: il comando `POST /lenti/<token>/comando` muove
-    davvero la sala (`session.next()/prev()`) solo se il link è stato creato
-    con quel permesso; altrimenti 403. Chi può farlo può far avanzare la
-    presentazione per tutti: va dato solo a chi parla (es. un collega che
-    segue dagli occhiali e cambia punto al posto suo), mai al pubblico.
-  - **Altri siti**: il comando richiede la stessa origine e un corpo JSON,
-    come gli altri comandi pubblici del canale Live.
+### Incontri senza slide
+- **Gli appunti hanno un solo posto.** Titolo, appunti e sondaggi preparati
+  stanno in `<cartellaPresentazioni>/.appunti/<id>.json` (file 0600). Il file
+  `<id>.hype.md` accanto, che gli altri servizi leggono come presentazione,
+  contiene solo il titolo: versioni, link personali, PDF e domande dopo
+  l'incontro non hanno modo di vederli. Link personali e sala di prova sono
+  comunque rifiutati per questi incontri. Creare, modificare ed eliminare
+  richiede la chiave di amministrazione.
+- **In sala.** Ogni punto è una slide con tutto nelle note. Lo stato pubblico
+  non dice nemmeno a che punto si è né quanti sono: con «Avanti» non cambia
+  (`viewerSnapshot`). Al seguito non arriva il numero del punto.
+- **Che cosa va in onda.** Lo decide solo chi ha il token di regia, con i
+  comandi e i limiti esistenti. La vista pubblica (`senzaSlideSala.ts`) contiene
+  titolo, ciò che è in onda e il suo testo. Una domanda si prende dall'elenco di
+  quelle approvate: scartarla la toglie dallo schermo. Sotto il nero non parte
+  il testo che c'era. Messaggio (160 caratteri), domande e opzioni sono ripuliti
+  dai caratteri di controllo e di direzione, e nelle pagine entrano come testo.
+- **Schermi col codice.** Ricevono la stessa vista pubblica se seguono la sala;
+  una scelta propria resta. Un punto degli appunti non si può mandare a uno
+  schermo: `slidePerSchermo` ed `elencoSlide` non restituiscono nulla.
+- **Rischio residuo.** Un sondaggio lanciato, un messaggio e il titolo sono
+  pubblici per chiunque abbia l'indirizzo della sala, come una slide.
+
+### Vista lenti
+Chi la riceve legge gli appunti: è l'unica vista fuori dalla regia che li ha.
+- **Che cosa riceve.** `vistaLentiDi` la costruisce campo per campo: note e
+  titolo del punto corrente, inizio del successivo (il titolo, o la prima riga
+  delle note), tempo, permesso. Mai slide, domande, voti o token di regia.
+- **Codice.** `/lenti` mostra un codice che la regia approva scrivendolo. Il
+  meccanismo è quello degli schermi abbinati (codice monouso da 64 milioni,
+  cinque minuti, dieci errori ogni dieci minuti, segreto di 256 bit di cui il
+  server tiene l'impronta), in un gestore separato: il codice di uno schermo
+  scritto fra le lenti non esiste, quindi gli appunti non possono finire sullo
+  schermo della sala. Per otto secondi si vede solo una parola di controllo,
+  uguale sui due lati; gli appunti arrivano dopo.
+- **Link.** In alternativa la regia crea un link con 256 bit casuali. Chi lo ha
+  legge: va trattato come una chiave, e può restare nella cronologia.
+- **App non browser** ([LENTI.md](LENTI.md)). Il token viaggia solo
+  nell'intestazione `Authorization`, mai in un cookie o nell'indirizzo. Un
+  `Origin` estraneo è sempre rifiutato; l'assenza di `Origin` è ammessa solo
+  dove a riconoscere è il token (app e link). Dove vale il cookie, `Origin`
+  deve esserci ed essere il nostro.
+- **Avanti e indietro.** Solo con il permesso, che la regia dà e toglie in
+  qualunque momento; si ricontrolla dopo aver ricevuto il corpo.
+- **Fine.** Revoca, sala chiusa, regia revocata o scaduta: l'accesso muore, il
+  flusso aperto lo dice e si chiude, la pagina cancella gli appunti.
+- **Limiti.** Otto fra link e codici per sala; per IP, 20 in attesa, 40 nuovi
+  ogni dieci minuti, 300 richieste e 60 comandi ogni dieci secondi; 4
+  collegamenti per vista.
+- **Rischio residuo.** Chi guarda le lenti da vicino, o le ha in mano, legge. Se
+  la rete cade gli appunti restano visibili sulle lenti fino al ritorno della
+  rete, anche dopo una revoca.
 
 ## 2. Dati trattati (classificazione)
 

@@ -1,0 +1,40 @@
+/* Lo schermo di sala senza slide. Le misure usano solo vw e vh, e prima di ogni
+   funzione recente c'è un valore semplice: gira anche sui televisori. */
+.sz-scena { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 6vh 6vw; background: var(--bg); color: var(--fg); overflow: hidden; }
+.sz-scena[hidden] { display: none; }
+.sz-scena.sz-nero { background: #000; }
+.sz-scena.sz-nero > * { display: none; }
+.sz-corpo { flex: 1 1 0; min-width: 0; max-height: 88vh; }
+.sz-testo { margin: 0; font-weight: 700; line-height: 1.12; overflow-wrap: break-word; word-wrap: break-word; }
+.sz-etichetta { margin: 0 0 3vh; color: var(--accent); font-size: 2vw; font-weight: 600; }
+.sz-lato { flex: 0 0 auto; margin-left: 5vw; text-align: center; }
+.sz-lato img { display: block; width: 100%; height: 100%; }
+.sz-riquadro { width: 56vh; height: 56vh; max-width: 38vw; max-height: 38vw; padding: 1.5vh; margin: 0 auto; border-radius: 1vw; background: #fff; }
+.sz-invito { max-width: 38vw; margin: 3vh auto 0; font-size: 2vw; line-height: 1.3; font-weight: 600; }
+.sz-scena[data-mostra="sondaggio"] .sz-riquadro { width: 38vh; height: 38vh; max-width: 24vw; max-height: 24vw; }
+.sz-scena[data-mostra="sondaggio"] .sz-invito { max-width: 24vw; font-size: 1.7vw; }
+.sz-scena[data-mostra="domanda"] .sz-riquadro, .sz-scena[data-mostra="messaggio"] .sz-riquadro { width: 24vh; height: 24vh; max-width: 16vw; max-height: 16vw; padding: 1vh; }
+.sz-scena[data-mostra="domanda"] .sz-invito, .sz-scena[data-mostra="messaggio"] .sz-invito { max-width: 16vw; margin-top: 2vh; font-size: 1.4vw; }
+.sz-esiti { margin-top: 4vh; }
+.sz-riga { margin-top: 2.2vh; }
+.sz-voce { display: flex; justify-content: space-between; font-size: 2.1vw; line-height: 1.2; }
+.sz-voce span:first-child { flex: 1 1 0; min-width: 0; overflow-wrap: break-word; word-wrap: break-word; }
+.sz-voce span:last-child { flex: 0 0 auto; margin-left: 2vw; font-variant-numeric: tabular-nums; }
+.sz-pista { height: 2.6vh; margin-top: 0.8vh; border-radius: 1.3vh; overflow: hidden; background: rgba(128, 128, 128, 0.25); }
+.sz-barra-voti { height: 100%; width: 0; border-radius: 1.3vh; background: var(--accent); transition: width 0.4s ease; }
+.sz-totale { margin: 3vh 0 0; color: var(--muted); font-size: 1.7vw; }
+.sz-scena.sz-tante .sz-riga { margin-top: 1.2vh; }
+.sz-scena.sz-tante .sz-esiti { margin-top: 2vh; }
+.sz-scena.sz-tante .sz-voce { font-size: 1.5vw; }
+.sz-scena.sz-tante .sz-pista { height: 1.4vh; margin-top: 0.4vh; }
+.sz-scena.sz-tante .sz-totale { margin-top: 1.5vh; font-size: 1.4vw; }
+
+@media (max-aspect-ratio: 1/1) {
+  .sz-scena { flex-direction: column; }
+  .sz-corpo { flex: 0 1 auto; width: 100%; max-height: 58vh; }
+  .sz-lato { margin: 4vh 0 0; }
+  .sz-riquadro { width: 60vw; height: 60vw; max-width: 34vh; max-height: 34vh; }
+  .sz-scena .sz-invito, .sz-scena .sz-etichetta { max-width: 88vw; font-size: 4vw; }
+  .sz-scena .sz-voce { font-size: 4vw; }
+  .sz-scena .sz-totale { font-size: 3.4vw; }
+}
