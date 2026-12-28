@@ -11,6 +11,7 @@ Made to be a companion to [Hype](https://github.com/omacom/hype), the presentati
 - **Script (`copione/`)**: Director, Author, Verifier and Difficult customer roles work on a deck in rounds. The Verifier sends back numbers that have no source.
 - **Hype Markdown**: import and export, checks, front matter, media options and speaker notes.
 - **Live session**: room screen, presenter view on a phone with notes, and an audience page, all in sync.
+- **Any screen, with a code**: on the room's PC or TV open `/schermo`, no login. It shows a short code and a QR; type the code under “Schermi” in the presenter view, or scan the QR with the phone that has it open. Then decide what each screen shows, one by one or all together: follow the deck, black, freeze, one slide, an image from the deck, the voting QR or a timer. The screen reconnects by itself and never receives notes or upcoming slides. It needs a browser with cookies and `EventSource`; keeping the display awake needs HTTPS. Tested on current Chrome only, not on real TVs.
 - **Polls**: open them live, vote through a QR code, watch the results on screen.
 - **Personal links**: signed, expiring and revocable. The recipient reads the deck in the browser, without speaker notes.
 - **From a question to a slide**: the audience asks and votes, the presenter approves, and one slide is drafted only from the deck and its sources. Only the presenter sees the preview, then shows, redoes or discards it. If the answer is not there, it says so.

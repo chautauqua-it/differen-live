@@ -16,6 +16,7 @@
 
 import { SEGUITO_RELATORE_CORPO, SEGUITO_RELATORE_SCRIPT, SEGUITO_RELATORE_TESTA, seguitoLiveAssets } from './seguitoRelatore.ts';
 import { readFileSync } from 'node:fs';
+import { SCHERMI_REGIA_CORPO, SCHERMI_REGIA_PULSANTE, SCHERMI_REGIA_SCRIPT, SCHERMI_REGIA_TESTA } from './schermiPagine.ts';
 
 import { escapeHtml } from '../../client/src/renderer/render.ts';
 import type { MazzoPubblico } from './live.ts';
@@ -682,7 +683,7 @@ export function renderPresenterPage(presentationId: string, regiaToken: string, 
 <title>differen live! — relatore</title>
 <link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/relatore.css">
-${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}</head>
+${SCHERMI_REGIA_TESTA}${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}</head>
 <body>
 <div class="dl-top-row">
   <div class="dl-mini-slide" id="dl-current"><div class="dl-mini-label" id="dl-current-label">In corso</div><div class="dl-mini-palco" id="dl-current-palco"></div></div>
@@ -691,6 +692,7 @@ ${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}</head>
 <div class="dl-timer-row">
   <span class="dl-status-dot" id="dl-status-dot" title="connessione..."></span>
   <span class="dl-timer" id="dl-timer">00:00</span>
+  ${SCHERMI_REGIA_PULSANTE}
 </div>
 <div class="dl-notes" id="dl-notes"><span class="dl-note-empty">Nessuna nota per questa slide.</span></div>
 <div class="dl-nav-row">
@@ -733,7 +735,7 @@ ${opzioni.seguito ? SEGUITO_RELATORE_CORPO : ''}<div class="dl-domande-panel" id
     <a id="dl-esporta" hidden download>Scarica le slide nate dal vivo (con note)</a>
   </div>
 </div>
-<div class="dl-poll-panel" id="dl-poll-panel">
+${SCHERMI_REGIA_CORPO}<div class="dl-poll-panel" id="dl-poll-panel">
   <input type="text" id="dl-poll-domanda" placeholder="Domanda del sondaggio">
   <input type="text" id="dl-poll-opzioni" placeholder="Opzioni separate da virgola">
   <button id="dl-poll-apri">Apri sondaggio</button>
@@ -743,7 +745,7 @@ ${opzioni.seguito ? SEGUITO_RELATORE_CORPO : ''}<div class="dl-domande-panel" id
 <script type="application/json" id="dl-config">${config}</script>
 <script src="/live/assets/palco.js"></script>
 <script src="/live/assets/relatore.js"></script>
-${opzioni.seguito ? SEGUITO_RELATORE_SCRIPT : ''}</body>
+${SCHERMI_REGIA_SCRIPT}${opzioni.seguito ? SEGUITO_RELATORE_SCRIPT : ''}</body>
 </html>
 `;
 }

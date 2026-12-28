@@ -285,7 +285,7 @@ export class LiveSession extends EventEmitter {
   readonly startedAt: Date;
   /** Copia della sequenza: le slide dal vivo si inseriscono qui, mai nella presentazione originale. */
   private readonly slides: SlideInScena[];
-  private readonly title: string | undefined;
+  readonly title: string | undefined;
   readonly domande: DomandeLive;
   private filo: SlideInScena | null = null;
   /** Slide dal vivo nell'ordine in cui sono state mostrate. */
@@ -347,6 +347,7 @@ export class LiveSession extends EventEmitter {
   /** Ferma ogni preparazione in corso (sessione sostituita, tolta o regia revocata). */
   chiudi(): void {
     this.domande.chiudi();
+    this.emit('fine');
   }
 
   get regiaTokenExpiresAt(): Date {
@@ -379,8 +380,8 @@ export class LiveSession extends EventEmitter {
     return this.slides.filter((s) => s.vista.luogo?.tela === tela.vista.tela?.id);
   }
 
-  private telaPubblica(): TelaPubblica | undefined {
-    const corrente = this.slides[this.currentIndex];
+  private telaPubblica(indice = this.currentIndex): TelaPubblica | undefined {
+    const corrente = this.slides[indice];
     const tela = this.telaDi(corrente);
     if (!tela?.vista.tela) return undefined;
     return {
@@ -393,7 +394,7 @@ export class LiveSession extends EventEmitter {
         const { x, y, l } = s.vista.luogo!;
         return { numero: this.slides.indexOf(s) + 1, titolo: s.title ?? '', x, y, l, visto: this.viste.has(s) };
       }),
-      corrente: corrente === tela || this.insieme ? null : this.currentIndex + 1,
+      corrente: corrente === tela || this.insieme ? null : indice + 1,
     };
   }
 
@@ -478,6 +479,36 @@ export class LiveSession extends EventEmitter {
   /** Il pubblico può chiedere solo i media delle slide già mostrate; la regia tutti quelli citati. */
   puoVedereMedia(nome: string, regia: boolean): boolean {
     return this.slides.some((s) => (regia || this.viste.has(s)) && s.vista.media.includes(nome));
+  }
+
+  /** Le slide fra cui il relatore sceglie per uno schermo (schermi.ts): solo per la regia. */
+  elencoSlide(): { numero: number; titolo?: string; vista: boolean }[] {
+    return this.slides.map((s, i) => ({ numero: i + 1, ...(s.title !== undefined ? { titolo: s.title } : {}), vista: this.viste.has(s) }));
+  }
+
+  /** Una slide sola, con le voci tutte aperte, per lo schermo a cui il relatore la destina. Non cambia ciò che vede la sala. */
+  slidePerSchermo(numero: number) {
+    const slide = this.slides[numero - 1];
+    if (!slide) return undefined;
+    const tela = slide.vista.tela ? this.telaPubblica(numero - 1) : undefined;
+    return {
+      currentIndex: numero - 1,
+      totalSlides: this.slides.length,
+      slide: this.slideView(numero - 1),
+      passo: slide.vista.passi,
+      aspetto: this.aspetto,
+      ...(tela ? { tela } : {}),
+      media: [...slide.vista.media],
+    };
+  }
+
+  /** Immagini citate nella presentazione, ognuna con la prima slide in cui compare: solo per la regia. */
+  immaginiPerSchermo(): ImmagineScelta[] {
+    const viste = new Map<string, number>();
+    this.slides.forEach((s, i) => s.vista.media.forEach((m) => {
+      if (/\.(png|jpe?g|gif|webp|svg)$/i.test(m) && !viste.has(m)) viste.set(m, i + 1);
+    }));
+    return [...viste].map(([file, numero]) => ({ file, numero }));
   }
 
   /** «Mostra»: inserisce la proposta subito dopo la slide corrente e ci va. Unico punto in cui una proposta diventa pubblica. */
@@ -682,6 +713,11 @@ export class LiveSession extends EventEmitter {
       percorsoResiduo: this.percorsoVisibile(),
     };
   }
+}
+
+export interface ImmagineScelta {
+  file: string;
+  numero: number;
 }
 
 export class TooManySessionsError extends Error {}

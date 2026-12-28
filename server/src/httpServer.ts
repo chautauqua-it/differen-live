@@ -45,6 +45,8 @@ import {
   type LiveCommand,
 } from './live.ts';
 import { encodeQrSvg, QrTooLongError } from './qr.ts';
+import { creaSchermiApi } from './schermiApi.ts';
+import type { OpzioniSchermi } from './schermi.ts';
 import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
 import { provaAssets, renderProvaPage, renderProvaErrorPage } from './provaPages.ts';
 import {
@@ -113,6 +115,8 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   /** Tempo massimo di una decisione/reazione nella sala di prova: default in security.ts, configurabile per i test. */
   provaTimeoutMs?: number;
   provaReazioneTimeoutMs?: number;
+  /** Schermi abbinati con un codice: durate, configurabili per i test. */
+  schermi?: OpzioniSchermi & { battitoMs?: number };
   /** Cartella delle presentazioni (dove vivono gli `<id>.hype.md`): se c'è, abilita «Una storia, molte versioni» su /versioni/*; le versioni nascono lì accanto, mai altrove. */
   cartellaPresentazioni?: string;
   /** Se presente, abilita la pagina di gestione su /gestione, con i link personali creati da lì. */
@@ -224,7 +228,7 @@ export interface SseOptions {
  * è partito non se ne accoda un altro (poi arriva solo lo stato più recente),
  * e dopo due battiti a vuoto la connessione si chiude.
  */
-function startSse(
+export function startSse(
   req: IncomingMessage,
   res: ServerResponse,
   session: { on(event: 'change', cb: () => void): unknown; off?(event: 'change', cb: () => void): unknown },
@@ -306,7 +310,7 @@ const TIPI_FILE: Record<string, string> = {
 };
 
 /** Consegna un file già confinato da chi chiama. Con `Range`, che alcuni browser pretendono per i video. */
-function sendFile(req: IncomingMessage, res: ServerResponse, percorso: string | undefined): void {
+export function sendFile(req: IncomingMessage, res: ServerResponse, percorso: string | undefined): void {
   const tipo = percorso && TIPI_FILE[extname(percorso).toLowerCase()];
   if (!percorso || !tipo) {
     sendJson(res, 404, { ok: false, message: 'file non trovato' });
@@ -392,13 +396,28 @@ export function createHttpServer(deps: HttpServerDeps): Server {
   const seguito = deps.seguitoStore && creaSeguito({ ...deps, store: deps.seguitoStore });
   const gestioneApi = deps.archivioLink && creaGestioneApi({ ...deps, archivioLink: deps.archivioLink });
 
+  const schermi = creaSchermiApi(deps, deps.schermi, deps.schermi?.battitoMs);
+
   return createServer((req, res) => {
     try {
+      const url = indirizzo(req);
+      if (url && schermi.gestisci(req, res, url)) return;
       handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico, gestioneApi, seguito);
     } catch (err) {
       sendInternalError(res, err);
     }
   });
+}
+
+/** L'indirizzo richiesto; undefined se è malformato (risponde poi `handleRequest`). */
+function indirizzo(req: IncomingMessage): URL | undefined {
+  try {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    decodeURIComponent(url.pathname);
+    return url;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Apre la sala di una presentazione; undefined se non esiste o non ha slide. */
@@ -435,7 +454,7 @@ export function avviaProva(deps: HttpServerDeps, registro: SalaProvaRegistry, pr
 }
 
 /** Un sondaggio aperto da chi arriva via HTTPS deve restare su HTTPS: il protocollo lo dichiara nginx. */
-function indirizzoVoto(req: IncomingMessage, presentationId: string): string {
+export function indirizzoVoto(req: IncomingMessage, presentationId: string): string {
   const protocollo = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
   return `${protocollo}://${req.headers.host ?? 'localhost'}/live/${encodeURIComponent(presentationId)}/vota`;
 }

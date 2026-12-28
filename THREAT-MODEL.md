@@ -18,6 +18,10 @@ Endpoint pubblici (nessuna autenticazione):
 - `POST /live/<id>/voto` — un voto per persona (cookie), a un sondaggio aperto.
 - `POST /live/<id>/domanda`, `/domanda-voto` — domande del pubblico e voti (cookie).
 - `GET /live/<id>/qr-voto.svg` — QR dell'URL di voto.
+- `GET /schermo`, `/schermo/collega`, `POST /schermo/api/entra` — pagina per
+  uno schermo qualsiasi: mostra un codice, non dà accesso a nulla. Con il
+  cookie di uno schermo abbinato: `/schermo/eventi`, `/schermo/<id>/…` (vedi
+  «Schermi abbinati» in §4).
 - `GET /live/<id>/media/<file>`, `/marchio/<file>` — file della presentazione:
   solo quelli citati, i media solo dopo che la slide è stata mostrata (prima
   serve il token di regia). Stessa risposta 404 per «non c'è» e «non ancora».
@@ -240,6 +244,41 @@ comunque contenuto non destinato ai log).
   Mitigazione: verificata a monte sia per l'HTML sia per la SSE; le note
   non sono mai incorporate nell'HTML statico (arrivano solo via `/regia`
   dopo la verifica). Test espliciti in `livePages.test.ts`.
+
+### Schermi abbinati con un codice
+Lo schermo può essere di terzi: si tratta come un estraneo che può solo guardare.
+- **Che cosa riceve.** Lo stato si costruisce campo per campo in `schermi.ts`:
+  la slide che deve mostrare e, se segue la sala, mappa e sondaggio. Mai note,
+  token, elenco delle domande (nemmeno approvate), proposte o slide successive.
+  Uno schermo bloccato, nero o con il timer non sa nemmeno che la sala va avanti.
+  Una slide non ancora mostrata ci arriva solo se il relatore la sceglie.
+- **Indovinare un codice.** Serve già un token di regia: il codice da solo non
+  vale nulla. Sei lettere da `crypto.randomInt` su 20 (64 milioni), monouso,
+  cinque minuti. Dieci errori ogni dieci minuti per presentazione (riaprire la
+  sala non azzera). Nel caso peggiore, 200 schermi in attesa e otto ore di
+  tentativi, chi prova ha circa lo 0,15% di prenderne uno, e otterrebbe di
+  mostrare le proprie slide, non di vedere quelle altrui.
+- **Il QR.** Contiene solo indirizzo e codice, dopo il «#»: non arriva al
+  server né ai registri. La pagina che apre può abbinare solo se quel browser
+  ha aperto la regia, e chiede conferma. Lo riconosce da un cookie `HttpOnly`,
+  `SameSite=Strict`, derivato dal token con HMAC: permette solo di abbinare
+  schermi a quella sala e muore con il token.
+- **Schermo sbagliato.** Dopo l'abbinamento la stessa parola compare grande
+  sullo schermo e sul telefono, che offre subito «No, scollega».
+- **Il segreto dello schermo.** 256 bit casuali in un cookie `HttpOnly`,
+  `SameSite=Strict`, limitato a `/schermo`; il server ne tiene solo l'impronta.
+  Nasce con lo schermo e prima dell'abbinamento apre solo il proprio codice.
+  Dopo vale per la sola visualizzazione di quella sala e smette con lo
+  scollegamento, la chiusura della sala, la revoca o la scadenza della regia.
+- **Altre origini.** I comandi chiedono il token nell'intestazione (qui
+  nell'indirizzo non vale), la stessa origine e un corpo JSON.
+- **Esaurire i posti.** 200 schermi in attesa, 20 per IP, 40 nuovi ogni dieci
+  minuti per IP; chi si scollega libera il posto dopo un minuto. 20 schermi per
+  sala, 4 collegamenti per schermo.
+- **Pagine web esterne sullo schermo.** Non previste: molti siti vietano di
+  essere incorniciati (`X-Frame-Options`, `frame-ancestors`), e aprire indirizzi
+  a piacere vorrebbe dire allargare la CSP e portare contenuti e tracciamento
+  altrui sul PC di qualcuno.
 
 ### Iniezione / XSS
 - **Testo libero (domande, opzioni, titoli/slide) renderizzato nel browser.**
@@ -522,6 +561,14 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
     revisione di sicurezza indipendente e nessuna prova con un modello vero.
     Ciò che la persona scrive a mano nella bozza non viene controllato.
 
+18. Schermi abbinati: chi controlla il PC della sala può fotografare o salvare
+    ciò che vede, e il cookie resta nel suo browser finché vale. Le voci «a
+    passi» e i titoli dei luoghi di una mappa ci arrivano prima di essere
+    mostrati (punto 6). Due finestre dello stesso browser sono lo stesso
+    schermo. Chi dispone di molti indirizzi può occupare tutti i posti in
+    attesa: gli schermi già abbinati non ne risentono. Un riavvio del servizio
+    scollega tutto. Nessuna revisione indipendente, nessuna prova su televisori.
+
 ## 7. Riferimenti
 
 - `copione/src/modelli/` — indirizzi ammessi, API, cifratura, scelte e limiti.
@@ -532,6 +579,7 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 - `copione/src/seguito.ts`, `server/src/seguito*.ts` — «dalla sala al progetto».
 - `copione/src/continua.ts`, `server/src/continuaStore.ts`, `server/src/continuaApi.ts` — «la presentazione che continua da sola».
 
+- `server/src/schermi.ts`, `schermiApi.ts`, `schermiPagine.ts` — schermi abbinati con un codice.
 - `server/src/security.ts` — primitive (segreti, rate limit, corpo limitato, intestazioni).
 - `server/src/live.ts` — scadenza/revoca token, limiti sondaggio/voti, limite sessioni.
 - `server/src/httpServer.ts` — gate di amministrazione, CSP, try/catch, revoca-regia.

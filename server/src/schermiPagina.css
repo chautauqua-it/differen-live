@@ -1,0 +1,44 @@
+/* La pagina corta per lo schermo della sala. Niente funzioni CSS recenti nelle
+   parti indispensabili: il codice si deve leggere anche su un browser datato. */
+.sc-strato { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 20; }
+body.sc-senza-cursore, body.sc-senza-cursore * { cursor: none !important; }
+
+.sc-attesa { z-index: 30; display: flex; align-items: center; justify-content: center; padding: 4vh 5vw; background: #111317; color: #eef0f3; }
+.sc-attesa-testo { flex: 1 1 auto; }
+.sc-attesa p { margin: 0; }
+.sc-marca { color: #9aa3af; font-size: 2vw; }
+.sc-codice { margin: 1vh 0 3vh !important; font-family: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 11vw; font-weight: 700; line-height: 1.1; letter-spacing: 0.02em; white-space: nowrap; color: #fff; }
+.sc-istruzione { max-width: 48vw; font-size: 2.1vw; line-height: 1.35; }
+.sc-parola-attesa { margin-top: 2vh !important; color: #9aa3af; font-size: 1.7vw; }
+.sc-parola-attesa strong { color: #7fbf7f; }
+.sc-attesa-qr { flex: 0 0 auto; width: 26vw; height: 26vw; margin-left: 3vw; }
+.sc-attesa-qr img { display: block; width: 100%; height: 100%; border-radius: 1vw; background: #fff; }
+.sc-intero { margin-top: 3vh; padding: 0.8em 1.6em; border: 0; border-radius: 0.5em; background: #7aa2f7; color: #111; font-size: 1.7vw; font-weight: 700; }
+.sc-intero:focus { outline: 4px solid #fff; outline-offset: 3px; }
+.sc-nota { margin-top: 1.5vh !important; max-width: 48vw; color: #9aa3af; font-size: 1.2vw; line-height: 1.4; }
+
+.sc-nero { background: #000; }
+.sc-immagine { background: #000; }
+.sc-immagine img { width: 100%; height: 100%; object-fit: contain; }
+.sc-qr, .sc-timer { display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--bg); color: var(--fg); }
+.sc-qr p { margin: 0; }
+.sc-qr-titolo { font-size: 4vw; font-weight: 700; text-align: center; }
+.sc-qr-riquadro { width: 60vh; height: 60vh; max-width: 80vw; max-height: 80vw; margin: 4vh 0; }
+.sc-qr-riquadro img { width: 100%; height: 100%; border-radius: 1vw; background: #fff; }
+.sc-qr-indirizzo { max-width: 92vw; color: var(--muted); font-size: 2vw; text-align: center; }
+.sc-timer { font-size: 24vw; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.sc-timer.sc-scaduto { color: var(--accent); }
+
+.sc-parola { position: fixed; z-index: 40; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 3vw 6vw; border-radius: 2vw; background: #111317; color: #eef0f3; box-shadow: 0 0 0 0.4vw #7fbf7f; text-align: center; }
+.sc-parola span { display: block; font-size: 2vw; color: #9aa3af; }
+.sc-parola strong { display: block; font-size: 9vw; line-height: 1.15; white-space: nowrap; }
+
+@media (max-aspect-ratio: 1/1) {
+  .sc-attesa { flex-direction: column; }
+  .sc-attesa-testo { flex: 0 0 auto; text-align: center; }
+  .sc-codice { font-size: 19vw; }
+  .sc-istruzione, .sc-nota { max-width: none; }
+  .sc-istruzione, .sc-parola-attesa, .sc-intero, .sc-marca { font-size: 4vw; }
+  .sc-nota { font-size: 3vw; }
+  .sc-attesa-qr { width: 50vw; height: 50vw; margin: 4vh 0 0; }
+}
