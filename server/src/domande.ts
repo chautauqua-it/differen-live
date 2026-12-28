@@ -107,7 +107,7 @@ export interface DomandeLiveParams {
 let preparazioniInCorso = 0;
 
 /** Testo su una riga, senza caratteri di controllo o di direzione che ingannino chi modera. */
-function pulisci(testo: string): string {
+export function pulisci(testo: string): string {
   return testo
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
     .replace(/\p{Cf}/gu, '')
