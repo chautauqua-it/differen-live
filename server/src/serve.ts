@@ -20,6 +20,7 @@ import { requireHmacSecret, requireAdminKey, ConfigError } from './security.ts';
 import { createProviderFromEnv } from '../../copione/src/provider.ts';
 import { gestoreDaAmbiente } from '../../copione/src/modelli/gestore.ts';
 import { ModelloError } from '../../copione/src/modelli/rete.ts';
+import { trascrittoreDaAmbiente } from './trascrittore.ts';
 import type { Server } from 'node:http';
 
 /** Hard-coded: mai configurabile da env. L'esposizione pubblica passa da nginx, non da questo processo. */
@@ -65,7 +66,7 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   } catch (err) {
     throw err instanceof ModelloError ? new ConfigError(err.message) : err;
   }
-  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir, archivioLink: new ArchivioLink(`${config.dataDir}/link.json`), continuaStore: new ContinuaStore(config.dataDir), continuaProvider: domandaProvider };
+  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir, archivioLink: new ArchivioLink(`${config.dataDir}/link.json`), continuaStore: new ContinuaStore(config.dataDir), continuaProvider: domandaProvider, trascrittore: trascrittoreDaAmbiente(env) };
 }
 
 export interface StartedServer {

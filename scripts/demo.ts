@@ -27,6 +27,7 @@ import { createHttpServer } from '../server/src/httpServer.ts';
 import { gestoreDaAmbiente } from '../copione/src/modelli/gestore.ts';
 import { ArchivioLink } from '../server/src/gestioneApi.ts';
 import { ContinuaStore } from '../server/src/continuaStore.ts';
+import { trascrittoreDaAmbiente } from '../server/src/trascrittore.ts';
 import { improntaOriginale } from '../copione/src/versioni.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -108,6 +109,7 @@ const server = createHttpServer({
   cartellaPresentazioni,
   continuaStore,
   archivioLink: new ArchivioLink(join(dir, 'link.json')),
+  trascrittore: trascrittoreDaAmbiente(),
 });
 
 server.listen(port, host, () => {
