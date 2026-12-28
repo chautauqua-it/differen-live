@@ -52,6 +52,7 @@
       riprova = 0;
       var stato;
       try { stato = JSON.parse(ev.data); } catch (e) { return; }
+      window.DifferenSpecchio(stato);
       if (stato.fase === 'fine') { entra(); return; }
       mostra(stato);
       // Il servizio così sa che lo schermo è vivo, non solo che il cavo è aperto.
@@ -77,6 +78,7 @@
       qrPer = '';
     }
     if (fonte && Date.now() - ultimaVita > 35000) entra();
+    if (Date.now() - ultimaVita > 45000) window.DifferenSpecchio(null);
   }, 5000);
   window.addEventListener('online', function () { if (Date.now() - ultimaVita > 12000) entra(); });
 
@@ -179,6 +181,7 @@
 
   function mostra(stato) {
     var inSala = stato.fase === 'sala';
+    var appenaEntrato = inSala && stato.id !== salaId;
     document.body.classList.toggle('sc-in-sala', inSala);
     if (!inSala || stato.id !== salaId) {
       salaId = inSala ? stato.id : '';
@@ -186,6 +189,12 @@
     }
     visibile('sc-attesa', !inSala);
     visibile('sc-parola', inSala && !!stato.parola);
+    if (inSala && stato.parola) el('sc-parola-testo').textContent = stato.parola;
+    // Sotto la demo resta tutto com'è: si vede finché il video non arriva, e di nuovo quando finisce.
+    if (stato.mostra === 'specchio') {
+      if (appenaEntrato) visibile('sc-nero', true);
+      return;
+    }
     visibile('sc-nero', stato.mostra === 'nero');
     visibile('sc-immagine', stato.mostra === 'immagine');
     visibile('sc-qr', stato.mostra === 'qr');
@@ -201,7 +210,6 @@
       return;
     }
     var base = '/schermo/' + stato.id;
-    if (stato.parola) el('sc-parola-testo').textContent = stato.parola;
     if (stato.aspetto) colori(stato.aspetto.colori);
     if (stato.mostra === 'scena') mostraScena(stato.scena, base);
     if (stato.mostra === 'immagine') immagine(el('sc-immagine'), base + '/media/' + encodeURIComponent(stato.file), '');

@@ -29,6 +29,7 @@ import { ArchivioLink } from '../server/src/gestioneApi.ts';
 import { ContinuaStore } from '../server/src/continuaStore.ts';
 import { SeguitoStore } from '../server/src/seguitoStore.ts';
 import { ConnettoreFile } from '../server/src/seguitoEsporta.ts';
+import { iceDaAmbiente } from '../server/src/ice.ts';
 import { trascrittoreDaAmbiente } from '../server/src/trascrittore.ts';
 import { improntaOriginale } from '../copione/src/versioni.ts';
 
@@ -114,6 +115,7 @@ const server = createHttpServer({
   seguitoStore: new SeguitoStore(dir),
   connettoreSeguito: new ConnettoreFile(join(dir, 'consegne')),
   trascrittore: trascrittoreDaAmbiente(),
+  ice: iceDaAmbiente(),
 });
 
 server.listen(port, host, () => {

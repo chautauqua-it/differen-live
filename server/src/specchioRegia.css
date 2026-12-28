@@ -1,0 +1,36 @@
+.sp-apri { right: auto; left: 0; }
+.sp-apri[data-attiva] { background: var(--danger); border-color: var(--danger); color: #111; font-weight: 700; }
+
+/* La barra resta visibile su ogni vista, sopra i pannelli e sotto a quella dell'ascolto. */
+.sp-barra { position: fixed; top: 0; left: 0; right: 0; z-index: 30; min-height: 2.9rem; padding: 0.3rem 0.6rem; display: flex; align-items: center; gap: 0.6rem; background: var(--danger); color: #111; font-weight: 600; }
+.sp-barra[hidden] { display: none; }
+.sp-barra i { flex: 0 0 0.8rem; height: 0.8rem; border-radius: 50%; background: #111; }
+.sp-barra[data-pausa] i { border-radius: 0; }
+.sp-barra span { flex: 1; line-height: 1.2; }
+.sp-barra button { min-height: 2.3rem; padding: 0 1.2rem; border: 2px solid #111; border-radius: 0.5rem; background: transparent; color: #111; font-size: 1rem; font-weight: 700; }
+.sp-barra .sp-ferma { background: #111; color: #fff; }
+body.sp-attiva { padding-top: 3.5rem; }
+.sp-attiva .dl-domande-panel { top: 2.9rem; }
+body.sp-attiva.dl-ascolta { padding-top: 6.4rem; }
+.sp-attiva.dl-ascolta .sp-barra { top: 2.9rem; }
+.sp-attiva.dl-ascolta .dl-domande-panel { top: 5.8rem; }
+
+.sp-pannello { z-index: 21; outline: none; font-size: 1.05rem; line-height: 1.45; }
+.sp-pannello p { margin: 0; }
+.sp-pannello [hidden] { display: none !important; }
+.sp-pannello .dl-azione { flex: 0 0 auto; }
+.sp-pannello .dl-azioni .dl-azione { flex: 1; }
+.sp-pannello > div:not(.dl-domande-head):not(.dl-avviso) { display: flex; flex-direction: column; gap: 0.9rem; }
+.sp-grande { min-height: 3.4rem !important; font-size: 1.15rem !important; }
+.sp-gruppo { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.sp-gruppo legend { padding: 0; margin-bottom: 0.4rem; color: var(--muted); font-size: 0.95rem; }
+.sp-voce { display: flex; align-items: center; gap: 0.7rem; min-height: 3rem; padding: 0.5rem 0.8rem; border-radius: 0.6rem; background: var(--panel); }
+.sp-voce input { width: 1.3rem; height: 1.3rem; flex: 0 0 auto; margin: 0; }
+.sp-voce span { flex: 1; }
+.sp-voce small { display: block; color: var(--muted); font-size: 0.9rem; }
+.sp-voce[data-guasto] small { color: var(--danger); }
+.sp-voce .dl-status-dot { flex: 0 0 0.7rem; height: 0.7rem; }
+.sp-consiglio { padding-left: 0.7rem; border-left: 4px solid var(--accent); }
+.sp-attenzione { padding-left: 0.7rem; border-left: 4px solid var(--danger); }
+.sp-anteprima { width: 100%; max-height: 40vh; border-radius: 0.5rem; background: #000; object-fit: contain; }
+@media (min-width: 900px) { .sp-attiva.sp-attiva { padding-top: 4rem; } .sp-attiva.dl-ascolta { padding-top: 6.9rem; } }
