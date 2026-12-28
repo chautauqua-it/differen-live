@@ -1,0 +1,33 @@
+# Servizio di trascrizione come unità dell'utente: si installa senza sudo in
+# ~/.config/systemd/user/differen-trascrizione.service (vedi README.md).
+# Un'unità utente non può isolare file, dispositivi e rete come quella di
+# sistema: il processo legge ciò che legge l'utente. Mai con l'utente root.
+
+[Unit]
+Description=Trascrizione per differen live!
+ConditionUser=!root
+
+[Service]
+Type=exec
+Environment=TRASCRIZIONE_TOKEN_FILE=%h/.config/differen-trascrizione/token
+Environment=TRASCRIZIONE_MODELLO=large-v3-turbo
+Environment=TRASCRIZIONE_GPU=0
+Environment=TRASCRIZIONE_SCARICA_MINUTI=10
+Environment=HF_HUB_OFFLINE=1
+# Solo se le librerie CUDA sono nell'ambiente Python e non nel sistema:
+#Environment=LD_LIBRARY_PATH=%h/differen-trascrizione/venv/lib/python3.11/site-packages/nvidia/cublas/lib:%h/differen-trascrizione/venv/lib/python3.11/site-packages/nvidia/cudnn/lib
+ExecStart=%h/differen-trascrizione/venv/bin/python -I %h/differen-trascrizione/servizio.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=default.target

@@ -22,6 +22,13 @@ const MIN_AUDIO_BYTES = BYTE_AL_SECONDO / 4;
 const PEZZI_IN_10_S = 12;
 const COMANDI_IN_10_S = 30;
 const TEMPO_AUDIO_MS = 10_000;
+/**
+ * Insieme tengono limitato l'audio in memoria con più sale: per ogni ascolto
+ * al massimo 3 pezzi in arrivo, 3 in fila e uno in trascrizione da 256 KB,
+ * cioè meno di 2 MB; con 16 ascolti, meno di 32 MB in tutto il servizio.
+ */
+export const MAX_ASCOLTI = 16;
+const MAX_ARRIVI = 3;
 
 type Sorgente = { on(evento: 'change', cb: () => void): unknown; removeListener(evento: 'change', cb: () => void): unknown };
 
@@ -62,15 +69,22 @@ function leggiAudio(req: IncomingMessage): Promise<Buffer | undefined> {
 
 export function creaAscoltoApi(trascrittore: Trascrittore | undefined): AscoltoApi {
   const ascolti = new WeakMap<LiveSession, AscoltoLive>();
+  const accesi = new Set<AscoltoLive>();
+  const arrivi = new WeakMap<AscoltoLive, number>();
   const pezzi = new RateLimiter(PEZZI_IN_10_S, 10_000);
   const comandi = new RateLimiter(COMANDI_IN_10_S, 10_000);
 
   const di = (session: LiveSession): AscoltoLive => {
-    let a = ascolti.get(session);
-    if (!a) {
-      a = new AscoltoLive(session, { trascrittore, onChange: () => session.emit('ascolto') });
-      ascolti.set(session, a);
-    }
+    const gia = ascolti.get(session);
+    if (gia) return gia;
+    const posto = () => {
+      for (const x of accesi) if (!x.acceso) accesi.delete(x);
+      if (accesi.size >= MAX_ASCOLTI) return false;
+      accesi.add(a);
+      return true;
+    };
+    const a: AscoltoLive = new AscoltoLive(session, { trascrittore, posto, onChange: () => session.emit('ascolto') });
+    ascolti.set(session, a);
     return a;
   };
 
@@ -99,7 +113,10 @@ export function creaAscoltoApi(trascrittore: Trascrittore | undefined): AscoltoA
         const id = req.headers['x-ascolto-id'];
         // Prima di leggere: chi non è il microfono attivo non fa entrare audio.
         if (typeof id !== 'string' || !ascolto.battito(id)) return no(409, 'l’ascolto è spento o è passato a un altro dispositivo');
-        const pcm = await leggiAudio(req);
+        const inArrivo = arrivi.get(ascolto) ?? 0;
+        if (inArrivo >= MAX_ARRIVI) return no(429, 'troppi pezzi di audio insieme');
+        arrivi.set(ascolto, inArrivo + 1);
+        const pcm = await leggiAudio(req).finally(() => arrivi.set(ascolto, arrivi.get(ascolto)! - 1));
         if (!pcm) return no(413, 'pezzo di audio troppo lungo o interrotto');
         if (pcm.length < MIN_AUDIO_BYTES || pcm.length % 2 !== 0) return no(400, 'pezzo di audio non valido');
         if (!session.isRegiaToken(token) || !ascolto.senti(id, pcm, req.headers['x-ascolto-taglio'] === 'netto')) return no(409, 'l’ascolto è spento o è passato a un altro dispositivo');

@@ -147,7 +147,7 @@ Chi la riceve legge gli appunti: è l'unica vista fuori dalla regia che li ha.
 | Voti ai sondaggi | `LiveSession` (in memoria) | **No** (anonimi: un `voterId` opaco da cookie, non legato a un nome) | Chiunque guardi lo schermo/i risultati (aggregati, mai per persona) |
 | Domande del pubblico | `DomandeLive` (in memoria) | **Possibile** (testo libero) | In attesa: solo relatore. Approvate: pubblico. Preparando una slide, il testo va al modello configurato. Scartate: cancellate |
 | Proposta di slide e note generate | `DomandeLive` (in memoria) | No | Solo relatore, fino a «Mostra»; le note restano solo sue |
-| Voce del relatore e di chi gli sta vicino | Memoria, per i secondi della trascrizione | **Sì** | Nessuno: va solo al motore locale |
+| Voce del relatore e di chi gli sta vicino | Memoria, per i secondi della trascrizione | **Sì** | Nessuno: va solo al motore locale o, se configurato, al servizio di trascrizione su un'altra macchina di chi gestisce Live |
 | Parole trascritte | `AscoltoLive` (in memoria, ultimi 14 secondi) | **Sì** | Nessuno, nemmeno la vista relatore, che riceve solo suggerimenti, punti toccati e numeri diversi |
 | Video (e audio, se scelto) dello schermo di chi presenta | Da dispositivo a schermo, mai sul server | **Possibile** (tutto ciò che c'è nella scheda, finestra o schermo scelti) | Solo gli schermi scelti; con TURN lo inoltra cifrato chi gestisce quel server |
 | Messaggi WebRTC (indirizzi IP, impronte) | `Specchio` (in memoria, fino al tentativo dopo o alla fine) | **Sì** (indirizzi IP) | Regia e singolo schermo; STUN e TURN, se configurati, vedono gli IP |
@@ -300,7 +300,7 @@ comunque contenuto non destinato ai log).
 
 ## 3sexies. La regia che ascolta
 
-- **Accensione**: spenta all'avvio e se manca il motore locale; in quel caso il
+- **Accensione**: spenta all'avvio e se manca un motore; in quel caso il
   pannello lo dice e non mostra il pulsante del microfono. La accende solo
   il relatore con un tocco; una barra rossa con «Ferma» resta visibile su ogni
   sua pagina, anche sopra i pannelli. Si spegne con quel tocco, chiudendo la
@@ -314,8 +314,25 @@ comunque contenuto non destinato ai log).
 - **Testo**: solo parole degli ultimi 14 secondi; allo stop si cancella tutto e
   la trascrizione in corso si interrompe. Mai nei registri, negli errori o
   negli stati inviati.
-- **Nessun fornitore**: senza motore locale c'è un errore, mai un ripiego. Il
-  modello si sceglie solo dall'ambiente, con percorsi assoluti.
+- **Nessun fornitore**: senza motore c'è un errore, mai un ripiego. Il motore
+  si sceglie solo dall'ambiente: locale, con percorsi assoluti, oppure remoto.
+  Configurarli entrambi impedisce l'avvio.
+- **Servizio remoto** (`trascrittoreRemoto.ts`, `deploy/trascrizione/`): l'audio
+  lascia il server di Live e arriva a un'altra macchina di chi lo gestisce; il
+  relatore lo legge prima di accendere. Che quella macchina sia davvero sua
+  lo garantisce chi scrive l'indirizzo, il codice non può verificarlo.
+  - Verso il servizio: `https://`, o `http://` solo su loopback; nessuna
+    credenziale nell'indirizzo, nessun reindirizzamento seguito, nessun proxy
+    dell'ambiente; token solo nell'intestazione, mai in errori o registri; 10
+    secondi al massimo, 2 richieste insieme, 16 KB di risposta.
+  - Nel servizio: token obbligatorio a tempo costante, 8 secondi di audio, coda
+    corta e poi 503, audio e testo solo in memoria, registri senza contenuti.
+    L'unità di sistema d'esempio vieta anche rete esterna, swap e core dump.
+  - Se cade: avviso al relatore, pezzi persi e non accumulati, si riprova con
+    l'audio nuovo. Slide, voti e schermi non ne dipendono.
+  - Limite: con il tunnel giù, un altro utente locale del server di Live può
+    occuparne la porta e ricevere audio e token. Su un server con utenti non
+    fidati serve `https://`.
 - **Verso il pubblico**: lo stato dell'ascolto si aggiunge solo allo stream
   `/regia`, fuori dagli snapshot. Accendere o ascoltare non sveglia `/eventi`.
   Un cambio di slide deciso dalla regia si vede, com'è giusto, come ogni altro.
@@ -326,10 +343,12 @@ comunque contenuto non destinato ai log).
 - **Processo**: `execFile` con argomenti in array, ambiente ridotto, 15 secondi
   al massimo, 2 processi insieme in tutto il servizio, 12 pezzi ogni 10 secondi
   per sessione, 8 secondi di audio per pezzo.
+- **Memoria**: 16 ascolti accesi insieme al massimo, ognuno con 7 pezzi fra
+  arrivo, fila e trascrizione: meno di 32 MB di audio nel caso peggiore.
 - **Chi parla vicino al microfono** può far proporre una slide, o farla
   avanzare di un passo se il relatore ha scelto «Avanza da sola»: è annullabile
   e non va mai su una slide lontana.
-- **Limite**: chi amministra il server può leggere la memoria del processo. Le
+- **Limite**: chi amministra il server, o la macchina che trascrive, può leggere la memoria del processo. Le
   persone in sala vanno informate che il microfono è acceso.
 
 ## 3septies. Demo: lo schermo di chi presenta in sala
@@ -742,4 +761,5 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 - `server/src/live.ts` — scadenza/revoca token, limiti sondaggio/voti, limite sessioni.
 - `server/src/httpServer.ts` — gate di amministrazione, CSP, try/catch, revoca-regia.
 - `server/src/serve.ts` — entrypoint di produzione, ascolto 127.0.0.1.
+- `server/src/trascrittore.ts`, `trascrittoreRemoto.ts` — motore locale e servizio remoto.
 - `deploy/` — unità systemd, vhost nginx, env di esempio, demo pubblica.

@@ -1,0 +1,79 @@
+# Servizio di trascrizione sulla macchina con GPU, unità di sistema.
+# Installazione in README.md (questa cartella). Senza sudo c'è
+# differen-trascrizione.user.service, meno isolata.
+#
+# Presupposti da adattare:
+#   - utente dedicato: useradd --system --no-create-home --shell /usr/sbin/nologin differen-trascrizione
+#   - /opt/differen-trascrizione con servizio.py, l'ambiente venv/ e modello/
+#     (di root, leggibili dal servizio e non scrivibili)
+#   - /etc/differen-trascrizione/token, root 0600
+#
+# MemoryDenyWriteExecute non c'è: le librerie della GPU generano codice.
+
+[Unit]
+Description=Trascrizione per differen live!
+After=network.target
+
+[Service]
+Type=exec
+User=differen-trascrizione
+Group=differen-trascrizione
+# Se i dispositivi /dev/nvidia* sono riservati a un gruppo, aggiungerlo qui.
+#SupplementaryGroups=video
+LoadCredential=token:/etc/differen-trascrizione/token
+Environment=TRASCRIZIONE_TOKEN_FILE=%d/token
+Environment=TRASCRIZIONE_MODELLO=/opt/differen-trascrizione/modello
+Environment=TRASCRIZIONE_GPU=0
+Environment=TRASCRIZIONE_SCARICA_MINUTI=10
+Environment=HF_HUB_OFFLINE=1
+# Solo se le librerie CUDA sono nell'ambiente Python e non nel sistema:
+#Environment=LD_LIBRARY_PATH=/opt/differen-trascrizione/venv/lib/python3.11/site-packages/nvidia/cublas/lib:/opt/differen-trascrizione/venv/lib/python3.11/site-packages/nvidia/cudnn/lib
+ExecStart=/opt/differen-trascrizione/venv/bin/python -I /opt/differen-trascrizione/servizio.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=5
+
+# --- L'audio resta in memoria: niente copie dei processi caduti, niente swap ---
+LimitCORE=0
+MemorySwapMax=0
+
+# --- L'audio resta sulla macchina: la rete è solo quella interna ---
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# --- Isolamento ---
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+# Niente PrivateDevices: servono i dispositivi della GPU, e solo quelli.
+DevicePolicy=closed
+DeviceAllow=char-nvidia* rw
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RemoveIPC=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+# --- Gli altri servizi della macchina vengono prima ---
+MemoryMax=8G
+CPUQuota=400%
+CPUWeight=50
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

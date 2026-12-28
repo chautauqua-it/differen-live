@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { scriviNumero, type Lingua, leggi } from './ascoltoNumeri.ts';
 import { diceNumero, Indice, linguaDelleSlide, numeriDiversi, puntoToccato, radici, type Meta } from './ascoltoTesto.ts';
 import type { CommandResult, LiveSession } from './live.ts';
-import { BYTE_AL_SECONDO, MANCA_MOTORE, TrascrizioneError, type Trascrittore } from './trascrittore.ts';
+import { BYTE_AL_SECONDO, MANCA_MOTORE, TrascrizioneError, TrascrizioneInterrotta, type Trascrittore } from './trascrittore.ts';
 
 export type ModoAscolto = 'suggerisci' | 'da-sola';
 
@@ -20,6 +20,8 @@ export interface StatoAscolto {
   acceso: boolean;
   /** Il motore c'è: senza, il pulsante spiega che cosa manca. */
   disponibile: boolean;
+  /** L'audio passa anche da un'altra macchina di chi gestisce il server. */
+  remoto?: true;
   /** Perché si è spenta da sola, o perché non riesce. */
   avviso?: string;
   /** Chi sta usando il microfono: serve al browser per riconoscersi. */
@@ -38,6 +40,8 @@ export interface StatoAscolto {
 
 export interface OpzioniAscolto {
   trascrittore?: Trascrittore;
+  /** Falso se sul servizio ci sono già troppi ascolti accesi. */
+  posto?: () => boolean;
   /** Chiamata quando cambia qualcosa da mostrare al relatore. */
   onChange: () => void;
   adesso?: () => number;
@@ -65,6 +69,7 @@ interface Audio {
   slide: string;
   mosse: number;
   inizio: number;
+  arrivo: number;
 }
 
 interface Detto {
@@ -135,6 +140,7 @@ export class AscoltoLive {
   async accendi(modo: ModoAscolto): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
     const problema = this.o.trascrittore ? await this.o.trascrittore.problema() : MANCA_MOTORE;
     if (problema) return { ok: false, message: problema };
+    if (!this.acceso && this.o.posto?.() === false) return { ok: false, message: 'Su questo server ci sono già troppi ascolti accesi: riprova tra poco.' };
     // Un altro dispositivo del relatore può subentrare: si riparte da zero e il primo si ferma.
     this.spegni();
     this.id = randomUUID();
@@ -200,7 +206,7 @@ export class AscoltoLive {
     if (energia(pcm) < SILENZIO) return true;
     // Se il motore non sta al passo si perde l'audio più vecchio: un aiuto in ritardo non aiuta.
     if (this.coda.length >= MAX_CODA) this.coda.shift();
-    this.coda.push({ pcm, netto, slide: this.posto.slide, mosse: this.mosse, inizio: this.adesso() - (pcm.length / BYTE_AL_SECONDO) * 1000 });
+    this.coda.push({ pcm, netto, slide: this.posto.slide, mosse: this.mosse, inizio: this.adesso() - (pcm.length / BYTE_AL_SECONDO) * 1000, arrivo: this.adesso() });
     if (!this.lavora) void this.smaltisci();
     return true;
   }
@@ -210,6 +216,8 @@ export class AscoltoLive {
     try {
       while (this.coda.length > 0) {
         const pezzo = this.coda.shift()!;
+        // Rimasto in fila dietro un motore lento o fermo: ormai parla d'altro.
+        if (this.adesso() - pezzo.arrivo > FINESTRA_MS) continue;
         const { id, fermo } = this;
         this.preparaIndice();
         try {
@@ -220,9 +228,14 @@ export class AscoltoLive {
           this.capisci(soloParlato(testo), pezzo);
         } catch (err) {
           if (id !== this.id) continue;
-          this.errori += 1;
           this.sospeso = '';
           const motivo = err instanceof TrascrizioneError ? err.message : 'La trascrizione non riesce.';
+          if (err instanceof TrascrizioneInterrotta) {
+            this.avviso = `${motivo} Riprovo da solo mentre parli: le slide funzionano come sempre.`;
+            this.avvisa();
+            continue;
+          }
+          this.errori += 1;
           if (this.errori >= ERRORI_DI_FILA) this.spegni(`${motivo} Ascolto spento.`);
           else this.avviso = motivo;
         }
@@ -455,7 +468,7 @@ export class AscoltoLive {
 
   /** Solo per la vista relatore. Il testo trascritto non c'è: resta sul server. */
   stato(): StatoAscolto {
-    const base = { acceso: this.acceso, disponibile: this.o.trascrittore !== undefined, ...(this.avviso ? { avviso: this.avviso } : {}) };
+    const base = { acceso: this.acceso, disponibile: this.o.trascrittore !== undefined, ...(this.o.trascrittore?.remoto ? { remoto: true as const } : {}), ...(this.avviso ? { avviso: this.avviso } : {}) };
     if (!this.id) return base;
     const p = this.session.perAscolto();
     const indice = this.preparaIndice();

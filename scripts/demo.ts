@@ -30,7 +30,7 @@ import { ContinuaStore } from '../server/src/continuaStore.ts';
 import { SeguitoStore } from '../server/src/seguitoStore.ts';
 import { ConnettoreFile } from '../server/src/seguitoEsporta.ts';
 import { iceDaAmbiente } from '../server/src/ice.ts';
-import { trascrittoreDaAmbiente } from '../server/src/trascrittore.ts';
+import { scegliTrascrittore } from '../server/src/trascrittoreRemoto.ts';
 import { improntaOriginale } from '../copione/src/versioni.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -114,8 +114,8 @@ const server = createHttpServer({
   archivioLink: new ArchivioLink(join(dir, 'link.json')),
   seguitoStore: new SeguitoStore(dir),
   connettoreSeguito: new ConnettoreFile(join(dir, 'consegne')),
-  trascrittore: trascrittoreDaAmbiente(),
   ice: iceDaAmbiente(),
+  trascrittore: scegliTrascrittore(),
 });
 
 server.listen(port, host, () => {
