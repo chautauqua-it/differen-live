@@ -237,6 +237,7 @@ function paginaFinta() {
   const nodo = (tag: string): any => {
     const n: any = {
       tag, hidden: false, disabled: false, textContent: '', className: '', dataset: {}, figli: [], clic: undefined,
+      get lastChild() { return n.figli.at(-1) ?? null; },
       classList: { toggle() {} }, style: { setProperty() {} }, setAttribute() {}, toggleAttribute() {}, querySelector: () => null,
       append(...f: any[]) { n.figli.push(...f); }, prepend() {}, before() {}, after() {}, replaceChildren() {},
       addEventListener(tipo: string, f: () => void) { if (tipo === 'click') n.clic = f; },
