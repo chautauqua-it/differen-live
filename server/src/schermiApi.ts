@@ -173,6 +173,8 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi = {
     }
     const dati = await corpo(req, res);
     if (!dati) return;
+    // Il corpo può arrivare con calma: una regia revocata o una sala chiusa nel frattempo non comandano più nulla.
+    if (deps.liveRegistry.get(presentationId) !== session || !session.isRegiaToken(token as string)) return sendJson(res, 403, { ok: false, message: 'Regia scaduta o non valida.' });
     const esito = gestore.comanda(session, dati);
     sendJson(res, esito.ok ? 200 : 'troppi' in esito ? 429 : 400, { ...esito, schermi: gestore.elenco(session) });
   }

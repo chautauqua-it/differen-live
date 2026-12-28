@@ -447,3 +447,28 @@ test('HTTP: lo schermo aperto da ore resta riconosciuto, il suo cookie si rinnov
     }
   });
 });
+
+test('HTTP: un comando partito prima della revoca o della chiusura non abbina più nulla', async () => {
+  await conServer(async ({ base, registro, apri }) => {
+    for (const ferma of [() => registro.get('alfa')!.revokeRegiaToken(), () => registro.delete('alfa')]) {
+      const token = await apri('alfa');
+      const session = registro.get('alfa')!;
+      const x = await new SchermoVero(base).entra();
+      await x.ascolta();
+      const { codice } = await x.finche((s) => s.fase === 'attesa');
+      const corpo = JSON.stringify({ azione: 'abbina', codice });
+      const stato = await new Promise<number>((ok, no) => {
+        const req = request(`${base}/live/alfa/schermi`, { method: 'POST', agent: false, headers: { 'content-type': 'application/json', 'content-length': corpo.length, 'x-regia-token': token } },
+          (r) => { r.resume(); ok(r.statusCode!); });
+        req.on('error', no);
+        req.write(corpo.slice(0, 5));
+        // Il servizio ha già letto le intestazioni quando la regia smette di valere.
+        setTimeout(() => { ferma(); req.end(corpo.slice(5)); }, 80);
+      });
+      assert.equal(stato, 403);
+      assert.equal(x.stati.at(-1)!.fase, 'attesa');
+      assert.equal(session.listenerCount('fine'), 0, 'nessuno schermo resta legato a una sala finita');
+      x.stacca();
+    }
+  });
+});

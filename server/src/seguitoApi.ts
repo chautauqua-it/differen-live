@@ -210,6 +210,7 @@ export function creaSeguito(deps: SeguitoDeps): Seguito {
         const dati = await corpo(req, res);
         if (!dati) return;
         if (liveRegistry.get(presentationId) !== sala) return no(409, 'la sala è stata chiusa');
+        if (!sala.isRegiaToken(token)) return no(403, 'token di regia scaduto o revocato');
         voce = eseguiDalVivo(sala, dati);
       }
       const voci = (store.sessione(presentationId, raccolta.idDi(sala))?.voci ?? []).filter((v) => v.stato !== 'scartata');

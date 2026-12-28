@@ -469,3 +469,18 @@ test('CSV: aperto con il punto e virgola, come fa Excel in italiano, il testo de
     for (const cella of csv.split(separatore)) assert.doesNotMatch(cella, /^[\s"]*[=+\-@]/, `${JSON.stringify(separatore)}: ${cella}`);
   }
 });
+
+test('dal vivo: una voce partita prima della revoca non si salva più', async (t) => {
+  const { base, deps } = await avvia(t);
+  const { json } = await chiedi(base, 'POST', `/live/${ID}/sessione`, { 'x-admin-key': ADMIN });
+  const corpo = JSON.stringify({ azione: 'segna', tipo: 'promessa' });
+  const stato = await new Promise<number>((ok, no) => {
+    const req = request(`${base}/live/${ID}/seguito`, { method: 'POST', agent: false, headers: { 'content-type': 'application/json', 'content-length': corpo.length, 'x-regia-token': json.regiaToken } },
+      (r) => { r.resume(); ok(r.statusCode!); });
+    req.on('error', no);
+    req.write(corpo.slice(0, 5));
+    setTimeout(() => { deps.liveRegistry.get(ID)!.revokeRegiaToken(); req.end(corpo.slice(5)); }, 80);
+  });
+  assert.equal(stato, 403);
+  assert.deepEqual(deps.seguitoStore!.leggi(ID).sessioni, []);
+});
