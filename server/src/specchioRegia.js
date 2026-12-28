@@ -169,7 +169,8 @@
     if (stato.fine) { chiudi(FINI[stato.fine] || ''); return; }
     d.vista = stato;
     var dentro = {};
-    stato.schermi.forEach(function (s) { dentro[s.id] = true; });
+    // «attesa» = schermo perso, o non ancora pronto: un collegamento rimasto qui terrebbe occupato il server TURN.
+    stato.schermi.forEach(function (s) { dentro[s.id] = s.stato !== 'attesa'; });
     Object.keys(d.rami).forEach(function (id) { if (!dentro[id]) { d.rami[id].pc.close(); delete d.rami[id]; } });
     // Una pausa decisa mentre la rete mancava si ripete finché il servizio non la conosce.
     if (stato.pausa !== d.pausa) diciPausa(d);
@@ -208,7 +209,7 @@
   function collega(d, m) {
     var prima = d.rami[m.schermo];
     if (prima) prima.pc.close();
-    var pc = new RTCPeerConnection({ iceServers: m.ice });
+    var pc = new RTCPeerConnection({ iceServers: m.ice, bundlePolicy: 'max-bundle' });
     var r = { pc: pc, tratta: m.tratta, tentativi: prima ? prima.tentativi + 1 : 1, dal: prima && !prima.buono ? prima.dal : Date.now(), buono: false, invio: Promise.resolve(), video: null, audio: null };
     d.rami[m.schermo] = r;
     function invia(corpo) {
@@ -315,17 +316,19 @@
 
   function comeSta(s) {
     var r = demo.rami[s.id];
+    var soloDiretta = demo.relay && s.relay === false;
     if (s.stato === 'non-supportato') return { testo: 'Il browser di questo schermo non può ricevere il video. Usa un browser aggiornato', guasto: true };
     if (r && r.buono && r.pc.connectionState === 'connected') {
       if (demo.pausa) return { testo: 'In pausa', bene: true };
-      if (s.stato === 'in-onda') return { testo: 'In onda', bene: true };
+      if (s.stato === 'in-onda') return { testo: soloDiretta ? 'In onda per la strada diretta: il server di appoggio è al completo' : 'In onda', bene: true };
       if (s.stato === 'senza-audio') return { testo: 'In onda senza audio: per sentirlo fai un clic su quello schermo', bene: true };
     }
     var info = schermi.filter(function (x) { return x.id === s.id; })[0];
     if (info && !info.collegato) return { testo: 'Schermo perso: riprende da solo appena torna la rete', guasto: true };
     if (r && !r.buono && (r.tentativi > 2 || Date.now() - r.dal > 15000)) {
-      return { guasto: true, testo: 'Non riesco a collegarmi e continuo a provare. ' + (demo.relay ? 'La rete di questo schermo o del PC blocca il video: prova con un’altra rete' : 'PC e schermo devono essere sulla stessa rete, e la rete deve lasciarli parlare fra loro') };
+      return { guasto: true, testo: 'Non riesco a collegarmi e continuo a provare. ' + (soloDiretta ? 'Il server di appoggio è al completo e la strada diretta è chiusa: PC e schermo devono essere sulla stessa rete, oppure aspetta che finisca un’altra demo' : demo.relay ? 'La rete di questo schermo o del PC blocca il video: prova con un’altra rete' : 'PC e schermo devono essere sulla stessa rete, e la rete deve lasciarli parlare fra loro') };
     }
+    if (soloDiretta) return { testo: 'Il server di appoggio è al completo: provo solo la strada diretta…' };
     return { testo: r && r.tentativi > 1 ? 'Mi ricollego…' : 'Mi collego…' };
   }
 

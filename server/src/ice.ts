@@ -9,11 +9,18 @@ import { ConfigError } from './security.ts';
 
 export const DEFAULT_DURATA_TURN_S = 60 * 60;
 export const MIN_SEGRETO_TURN_BYTES = 16;
+/**
+ * Collegamenti con credenziali TURN insieme, in tutto il servizio. Ognuno apre
+ * sul server TURN una porta per lato, per indirizzo in DIFFEREN_LIVE_TURN_URLS e
+ * per tipo di rete (IPv4, IPv6): con due indirizzi da 4 a 8. Quattro
+ * collegamenti sono di solito 16 porte, 32 nel caso peggiore (SPECCHIO.md).
+ */
+export const DEFAULT_MASSIMO_TURN = 4;
 const MAX_INDIRIZZI = 6;
 
 export interface ConfigIce {
   stun: string[];
-  turn?: { indirizzi: string[]; segreto: string; durataS: number };
+  turn?: { indirizzi: string[]; segreto: string; durataS: number; massimo?: number };
 }
 
 /** Come `RTCIceServer` nel browser. */
@@ -47,7 +54,41 @@ export function iceDaAmbiente(env: NodeJS.ProcessEnv = process.env): ConfigIce |
   if (!Number.isInteger(durataS) || durataS < 300 || durataS > 86_400) {
     throw new ConfigError('DIFFEREN_LIVE_TURN_TTL non valido: secondi, da 300 a 86400.');
   }
-  return { stun, turn: { indirizzi, segreto, durataS } };
+  const massimo = Number(env.DIFFEREN_LIVE_TURN_MAX?.trim() || DEFAULT_MASSIMO_TURN);
+  if (!Number.isInteger(massimo) || massimo < 1 || massimo > 1000) {
+    throw new ConfigError('DIFFEREN_LIVE_TURN_MAX non valido: collegamenti insieme, da 1 a 1000.');
+  }
+  return { stun, turn: { indirizzi, segreto, durataS, massimo } };
+}
+
+/** I posti sul server TURN, contati per collegamento. */
+export class PostiTurn {
+  private readonly presi = new Set<object>();
+  private readonly massimo: number;
+
+  constructor(massimo = DEFAULT_MASSIMO_TURN) {
+    this.massimo = massimo;
+  }
+
+  /** Vero se `chi` ha un posto; chi lo aveva già lo tiene. */
+  prendi(chi: object): boolean {
+    if (!this.presi.has(chi) && this.presi.size >= this.massimo) return false;
+    this.presi.add(chi);
+    return true;
+  }
+
+  libera(chi: object): void {
+    this.presi.delete(chi);
+  }
+
+  get occupati(): number {
+    return this.presi.size;
+  }
+}
+
+/** Solo la strada diretta: niente credenziali. */
+export function senzaTurn(config: ConfigIce | undefined): ConfigIce | undefined {
+  return config && { stun: config.stun };
 }
 
 /** `nome` finisce nei registri del server TURN: un'etichetta opaca, mai una persona o una sala. */

@@ -384,14 +384,24 @@ comunque contenuto non destinato ai log).
   finestra o per lo schermo intero serve una conferma su un'anteprima. Limite:
   dentro una finestra o uno schermo il browser non dice che cosa c'è, e
   riconoscere la scheda funziona solo nei browser basati su Chromium.
-- **Pausa**: dal PC non partono più fotogrammi né audio, non è solo coperta.
+- **Pausa**: dal PC non partono più fotogrammi né audio, non è solo coperta. Agli
+  schermi va una copia della cattura, che si ferma nello stesso istante del tocco:
+  nulla di catturato dopo arriva in sala, nemmeno a uno schermo che si ricollega.
+  Ciò che era già in viaggio si vede ancora, fino a circa mezzo secondo con un
+  computer molto carico. La pausa automatica quando nella scheda mostrata si apre
+  la regia parte solo quando il browser lo segnala: prima può passare qualche fotogramma.
 - **Permessi del browser**: `display-capture` è negato ovunque tranne che sulla
   vista relatore valida. La CSP non cambia. La cattura chiede sempre il gesto e
   la scelta della persona: la pagina non può avviarla da sola.
 - **TURN**: credenziali per ogni tentativo, a scadenza, solo per regia e schermi
   scelti (schema TURN REST, HMAC-SHA1). Il segreto sta nell'ambiente. Fino alla
   scadenza valgono anche dopo la fine della demo: sul server TURN vanno messi
-  limiti di banda e il divieto di raggiungere la rete interna.
+  limiti di porte e di banda e il divieto di raggiungere la rete interna.
+- **Tetto al TURN**: `DIFFEREN_LIVE_TURN_MAX` collegamenti con credenziali insieme,
+  in tutto il servizio (predefinito 4: di solito 16 porte, 32 al massimo). Oltre,
+  solo strada diretta, e la regia lo legge. Protegge un server condiviso dall'uso
+  normale, non da chi conserva le credenziali: conto e quote in SPECCHIO.md. Una
+  sola demo con quattro schermi può occupare tutti i posti.
 - **Indirizzi IP**: regia e schermo si vedono a vicenda l'indirizzo. Un PC di
   sala ostile può leggerlo, registrare ciò che riceve, e far mandare al browser
   della regia piccoli pacchetti di prova verso indirizzi scelti da lui.
@@ -768,9 +778,9 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
     scollega tutto. Nessuna revisione indipendente, nessuna prova su televisori.
 
 19. Demo: provata con video vero fra istanze separate di Chrome sullo stesso
-    computer. Non provati un server TURN, reti diverse, televisori, Firefox e
-    Safari. Nessuna revisione indipendente. Le persone in sala e chi compare in
-    ciò che si mostra vanno informate da chi presenta.
+    computer. Il passaggio dal relay è provato con un server TURN minimo di prova,
+    non con coturn. Non provati reti diverse, televisori, Firefox e Safari. Le
+    persone in sala e chi compare in ciò che si mostra vanno informate da chi presenta.
 
 ## 7. Riferimenti
 

@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { richiestaDaStessaOrigine } from './continuaApi.ts';
 import { decodifica, sendJson, startSse } from './httpServer.ts';
-import { serverIce, type ConfigIce } from './ice.ts';
+import { PostiTurn, senzaTurn, serverIce, type ConfigIce } from './ice.ts';
 import type { LiveRegistry, LiveSession } from './live.ts';
 import type { GestoreSchermi, Schermo } from './schermi.ts';
 import { ConnectionLimiter, RateLimiter, clientIpFrom, readJsonBodyLimited } from './security.ts';
@@ -33,7 +33,12 @@ export interface SpecchioDeps {
 }
 
 export function creaSpecchioApi(deps: SpecchioDeps): SpecchioApi {
-  const specchi = new GestoreSpecchi(deps.gestore, deps.attesaRegiaMs);
+  const specchi = new GestoreSpecchi(deps.gestore, {
+    attesaRegiaMs: deps.attesaRegiaMs,
+    // Uno solo per tutto il servizio: il server TURN è uno per tutte le sale.
+    posti: deps.ice?.turn && new PostiTurn(deps.ice.turn.massimo),
+  });
+  const ice = (relay: boolean | undefined, nome: string) => serverIce(relay ? deps.ice : senzaTurn(deps.ice), nome);
   const daRegia = new RateLimiter(200, 10_000);
   const daSchermo = new RateLimiter(60, 10_000);
   const tentativi = new RateLimiter(20, 60_000);
@@ -130,8 +135,8 @@ export function creaSpecchioApi(deps: SpecchioDeps): SpecchioApi {
     const specchio = chi.sovrapposto as Specchio | undefined;
     if (!specchio || c.id !== specchio.id) return sendJson(res, 409, { ok: false, message: 'nessuna demo su questo schermo' });
     // Etichette opache, diverse per i due lati: solo la scadenza le lega.
-    const esito = specchio.daSchermo(chi, c, () => serverIce(deps.ice, `r${specchio.id.slice(0, 8)}`));
-    if (esito.ok && c.tipo === 'pronto') return sendJson(res, 200, { ...esito, ice: serverIce(deps.ice, `s${chi.id}`) });
+    const esito = specchio.daSchermo(chi, c, (relay) => ice(relay, `r${specchio.id.slice(0, 8)}`));
+    if (esito.ok && c.tipo === 'pronto') return sendJson(res, 200, { ...esito, ice: ice(esito.relay, `s${chi.id}`) });
     rispondi(res, esito);
   }
 

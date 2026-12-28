@@ -12,7 +12,7 @@
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
-import type { ServerIce } from './ice.ts';
+import type { PostiTurn, ServerIce } from './ice.ts';
 import type { LiveSession } from './live.ts';
 import type { GestoreSchermi, Schermo, Sovrapposto } from './schermi.ts';
 
@@ -27,6 +27,15 @@ export const MAX_MESSAGGI_PER_TRATTA = 40;
 export const MAX_PESO_TRATTA = 64 * 1024;
 /** Senza la regia collegata la demo si chiude: basta per una caduta di rete breve. */
 export const ATTESA_REGIA_MS = 30_000;
+/** Dopo tanto silenzio uno schermo ha già smesso da solo (45 secondi, schermiPagina.js): il suo collegamento si chiude e il posto TURN si libera. */
+export const SCHERMO_PERSO_MS = 60_000;
+
+export interface OpzioniSpecchi {
+  attesaRegiaMs?: number;
+  schermoPersoMs?: number;
+  /** Assente = nessun server TURN configurato. */
+  posti?: PostiTurn;
+}
 
 export type Pausa = 'fermo' | 'nero';
 export type StatoRamo = 'attesa' | 'collegamento' | 'in-onda' | 'senza-audio' | 'non-supportato';
@@ -57,6 +66,8 @@ interface Ramo {
   /** Caratteri in attesa in ogni direzione, per questa tratta. */
   peso: { schermo: number; regia: number };
   stato: StatoRamo;
+  /** Questo collegamento ha avuto credenziali TURN; undefined se il servizio non ha un TURN o non è ancora cominciato. */
+  relay?: boolean;
 }
 
 export interface StatoSpecchioSchermo {
@@ -72,12 +83,12 @@ export interface StatoSpecchioSchermo {
 export interface StatoSpecchioRegia {
   id: string;
   pausa: Pausa | null;
-  schermi: { id: string; nome: string; stato: StatoRamo }[];
+  schermi: { id: string; nome: string; stato: StatoRamo; relay?: boolean }[];
   n: number;
   fine?: MotivoFine;
 }
 
-export type EsitoSpecchio = { ok: true; da?: number } | { ok: false; message: string; troppi?: true };
+export type EsitoSpecchio = { ok: true; da?: number; relay?: boolean } | { ok: false; message: string; troppi?: true };
 
 const no = (message: string): EsitoSpecchio => ({ ok: false, message });
 const TRATTA = /^[0-9a-f]{16}$/;
@@ -126,13 +137,18 @@ export class Specchio extends EventEmitter implements Sovrapposto {
   private collegamenti = 0;
   private attesa?: NodeJS.Timeout;
   private readonly attesaRegiaMs: number;
+  private readonly posti?: PostiTurn;
+  private readonly ronda: NodeJS.Timeout;
   private readonly allaFine: () => void;
 
-  constructor(session: LiveSession, schermi: Schermo[], attesaRegiaMs: number, allaFine: () => void) {
+  constructor(session: LiveSession, schermi: Schermo[], { attesaRegiaMs = ATTESA_REGIA_MS, schermoPersoMs = SCHERMO_PERSO_MS, posti }: OpzioniSpecchi, allaFine: () => void) {
     super();
     this.session = session;
     this.attesaRegiaMs = attesaRegiaMs;
+    this.posti = posti;
     this.allaFine = allaFine;
+    this.ronda = setInterval(() => this.togliPersi(schermoPersoMs), schermoPersoMs / 12);
+    this.ronda.unref();
     for (const schermo of schermi) {
       this.rami.set(schermo.id, { schermo, tratta: '', da: 0, coda: [], ricevuti: 0, peso: { schermo: 0, regia: 0 }, stato: 'attesa' });
       schermo.sovrapposto = this;
@@ -162,6 +178,8 @@ export class Specchio extends EventEmitter implements Sovrapposto {
     if (this.fine) return;
     this.fine = motivo;
     clearTimeout(this.attesa);
+    clearInterval(this.ronda);
+    for (const r of this.rami.values()) this.posti?.libera(r);
     const schermi = [...this.rami.values()].map((r) => r.schermo);
     this.rami.clear();
     this.coda = [];
@@ -180,11 +198,26 @@ export class Specchio extends EventEmitter implements Sovrapposto {
 
   /** Uno schermo esce dalla demo: scollegato, oppure la regia gli ha dato altro da mostrare. */
   togli(schermo: Schermo): void {
-    if (!this.rami.delete(schermo.id)) return;
+    const r = this.rami.get(schermo.id);
+    if (!r) return;
+    this.posti?.libera(r);
+    this.rami.delete(schermo.id);
     this.coda = this.coda.filter((m) => m.schermo !== schermo.id);
     this.libera(schermo);
     if (this.rami.size === 0) this.ferma('senza-schermi');
     else this.emit('change');
+  }
+
+  /** Uno schermo sparito resta nella demo e riprende da solo, ma intanto non tiene occupato nulla. */
+  private togliPersi(dopoMs: number): void {
+    for (const r of this.rami.values()) {
+      if (r.tratta === '' || Date.now() - r.schermo.vistoIl <= dopoMs) continue;
+      this.posti?.libera(r);
+      this.coda = this.coda.filter((m) => m.schermo !== r.schermo.id);
+      Object.assign(r, { tratta: '', da: 0, coda: [], stato: 'attesa', relay: undefined });
+      r.schermo.emit('change');
+      this.emit('change');
+    }
   }
 
   metti(pausa: Pausa | null): void {
@@ -207,7 +240,7 @@ export class Specchio extends EventEmitter implements Sovrapposto {
     return {
       id: this.id,
       pausa: this.pausa,
-      schermi: [...this.rami.values()].map((r) => ({ id: r.schermo.id, nome: r.schermo.nome, stato: r.stato })),
+      schermi: [...this.rami.values()].map((r) => ({ id: r.schermo.id, nome: r.schermo.nome, stato: r.stato, ...(r.relay === undefined ? {} : { relay: r.relay }) })),
       n: this.coda.at(-1)?.n ?? 0,
       ...(this.fine ? { fine: this.fine } : {}),
     };
@@ -217,19 +250,19 @@ export class Specchio extends EventEmitter implements Sovrapposto {
     return this.coda.filter((m) => m.n > dopo);
   }
 
-  /** Dallo schermo verso la regia. `ice` serve a «pronto»: credenziali nuove a ogni tentativo. */
-  daSchermo(schermo: Schermo, c: Record<string, unknown>, ice: () => ServerIce[]): EsitoSpecchio {
+  /** Dallo schermo verso la regia. `ice` serve a «pronto»: credenziali nuove a ogni tentativo, con il TURN solo se c'è posto. */
+  daSchermo(schermo: Schermo, c: Record<string, unknown>, ice: (relay: boolean) => ServerIce[]): EsitoSpecchio {
     const r = this.rami.get(schermo.id);
     if (!r) return no('nessuna demo su questo schermo');
     if (typeof c.tratta !== 'string' || !TRATTA.test(c.tratta)) return no('richiesta non valida');
     if (c.tipo === 'pronto') {
       this.coda = this.coda.filter((m) => m.schermo !== schermo.id);
       this.n += 1;
-      Object.assign(r, { tratta: c.tratta, da: this.n, coda: [], ricevuti: 0, peso: { schermo: 0, regia: 0 }, stato: 'collegamento' });
-      this.coda.push({ n: this.n, schermo: schermo.id, tratta: r.tratta, tipo: 'pronto', ice: ice() });
+      Object.assign(r, { tratta: c.tratta, da: this.n, coda: [], ricevuti: 0, peso: { schermo: 0, regia: 0 }, stato: 'collegamento', relay: this.posti?.prendi(r) });
+      this.coda.push({ n: this.n, schermo: schermo.id, tratta: r.tratta, tipo: 'pronto', ice: ice(r.relay === true) });
       schermo.emit('change');
       this.emit('change');
-      return { ok: true, da: r.da };
+      return { ok: true, da: r.da, ...(r.relay === undefined ? {} : { relay: r.relay }) };
     }
     if (c.tipo === 'stato' && c.valore === 'non-supportato') {
       r.stato = 'non-supportato';
@@ -285,11 +318,11 @@ export class Specchio extends EventEmitter implements Sovrapposto {
 export class GestoreSpecchi {
   private readonly perSala = new Map<LiveSession, Specchio>();
   private readonly schermi: GestoreSchermi;
-  private readonly attesaRegiaMs: number;
+  private readonly opzioni: OpzioniSpecchi;
 
-  constructor(schermi: GestoreSchermi, attesaRegiaMs = ATTESA_REGIA_MS) {
+  constructor(schermi: GestoreSchermi, opzioni: OpzioniSpecchi = {}) {
     this.schermi = schermi;
-    this.attesaRegiaMs = attesaRegiaMs;
+    this.opzioni = opzioni;
   }
 
   di(session: LiveSession): Specchio | undefined {
@@ -305,7 +338,7 @@ export class GestoreSpecchi {
     if (!schermi.every((s) => s !== undefined)) return { ok: false, message: 'Uno degli schermi scelti non è più collegato alla sala.' };
     this.di(session)?.ferma('sostituita');
     const finita = () => specchio.ferma('sala-chiusa');
-    const specchio = new Specchio(session, schermi, this.attesaRegiaMs, () => {
+    const specchio = new Specchio(session, schermi, this.opzioni, () => {
       session.off('fine', finita);
       if (this.perSala.get(session) === specchio) this.perSala.delete(session);
     });

@@ -13,12 +13,12 @@ import type { AddressInfo } from 'node:net';
 
 import { AccessLog } from '../src/accessLog.ts';
 import { createHttpServer } from '../src/httpServer.ts';
-import { iceDaAmbiente, serverIce, type ConfigIce } from '../src/ice.ts';
+import { DEFAULT_MASSIMO_TURN, PostiTurn, iceDaAmbiente, serverIce, type ConfigIce } from '../src/ice.ts';
 import { LiveRegistry, LiveSession } from '../src/live.ts';
 import { InMemoryPresentationSource } from '../src/presentationContent.ts';
 import { GestoreSchermi, type Schermo, type StatoSchermo } from '../src/schermi.ts';
 import { ConfigError } from '../src/security.ts';
-import { GestoreSpecchi, MAX_CANDIDATI_PER_MESSAGGIO, MAX_MESSAGGI_PER_TRATTA, MAX_PESO_TRATTA, MAX_SCHERMI_DEMO, MAX_SDP, candidatiValidi, sdpValido } from '../src/specchio.ts';
+import { GestoreSpecchi, MAX_CANDIDATI_PER_MESSAGGIO, MAX_MESSAGGI_PER_TRATTA, MAX_PESO_TRATTA, MAX_SCHERMI_DEMO, MAX_SDP, candidatiValidi, sdpValido, type OpzioniSpecchi } from '../src/specchio.ts';
 import { RevocationStore } from '../src/store.ts';
 
 const ADMIN_KEY = 'chiave-di-prova-specchio-non-reale';
@@ -59,10 +59,13 @@ test('ICE: niente di dichiarato = niente server; valori sbagliati fermano l’av
   assert.deepEqual(iceDaAmbiente({ DIFFEREN_LIVE_STUN_URLS: 'stun:stun.example.org:3478, stun:[2001:db8::1]:3478' }), { stun: ['stun:stun.example.org:3478', 'stun:[2001:db8::1]:3478'] });
   const turn = { DIFFEREN_LIVE_TURN_URLS: 'turn:turn.example.org:3478?transport=udp', DIFFEREN_LIVE_TURN_SECRET: SEGRETO_TURN };
   assert.equal(iceDaAmbiente(turn)!.turn!.durataS, 3600);
+  assert.equal(iceDaAmbiente(turn)!.turn!.massimo, DEFAULT_MASSIMO_TURN);
+  assert.equal(iceDaAmbiente({ ...turn, DIFFEREN_LIVE_TURN_MAX: '9' })!.turn!.massimo, 9);
   for (const no of [
     { DIFFEREN_LIVE_STUN_URLS: 'https://stun.example.org' }, { DIFFEREN_LIVE_STUN_URLS: 'turn:x' }, { DIFFEREN_LIVE_STUN_URLS: 'stun:utente@host' }, { DIFFEREN_LIVE_STUN_URLS: Array(7).fill('stun:a').join(',') },
     { ...turn, DIFFEREN_LIVE_TURN_URLS: 'turn:h?transport=tls' }, { ...turn, DIFFEREN_LIVE_TURN_SECRET: '' }, { ...turn, DIFFEREN_LIVE_TURN_SECRET: 'corto' },
     { ...turn, DIFFEREN_LIVE_TURN_TTL: '10' }, { ...turn, DIFFEREN_LIVE_TURN_TTL: 'sempre' }, { ...turn, DIFFEREN_LIVE_TURN_TTL: '999999' },
+    { ...turn, DIFFEREN_LIVE_TURN_MAX: '0' }, { ...turn, DIFFEREN_LIVE_TURN_MAX: '-1' }, { ...turn, DIFFEREN_LIVE_TURN_MAX: 'tutti' }, { ...turn, DIFFEREN_LIVE_TURN_MAX: '2.5' },
   ]) assert.throws(() => iceDaAmbiente(no), (e: Error) => e instanceof ConfigError && !e.message.includes(SEGRETO_TURN), JSON.stringify(no));
 });
 
@@ -76,9 +79,9 @@ test('TURN REST: scadenza nel nome, HMAC-SHA1 in base64, segreto mai fuori', () 
 
 // --- Regole, senza HTTP ---------------------------------------------------------------
 
-function banco(quanti = 2, attesaMs?: number, ttl?: number) {
+function banco(quanti = 2, attesaMs?: number, ttl?: number, opzioni: OpzioniSpecchi = {}) {
   const schermi = new GestoreSchermi();
-  const specchi = new GestoreSpecchi(schermi, attesaMs);
+  const specchi = new GestoreSpecchi(schermi, { attesaRegiaMs: attesaMs, ...opzioni });
   const slides = ['Uno', 'Due'].map((title, index) => ({ index, title, text: `Testo ${title}`, notes: [`NOTA ${title}`] }));
   const sala = new LiveSession({ presentationId: 'a', slides, regiaToken: 't', regiaTokenTtlMs: ttl });
   const tutti: Schermo[] = [];
@@ -215,6 +218,54 @@ test('tratte: anche il peso ha un tetto, nelle due direzioni, e un tentativo nuo
   }
 });
 
+test('posti TURN: un tetto solo per tutte le sale; si liberano a fine demo, sala chiusa, schermo tolto', () => {
+  const posti = new PostiTurn(2);
+  const [a, b] = [banco(2, undefined, undefined, { posti }), banco(2, undefined, undefined, { posti })];
+  const [sa, sb] = [a.avvia(), b.avvia()];
+  const pronto = (s: typeof sa, x: Schermo, tratta = TRATTA) => {
+    let conTurn: boolean | undefined;
+    const r = s.daSchermo(x, { tipo: 'pronto', tratta }, (relay) => { conTurn = relay; return []; });
+    assert.equal((r as { relay?: boolean }).relay, conTurn, 'stessa risposta ai due lati');
+    return conTurn;
+  };
+  assert.deepEqual([pronto(sa, a.tutti[0]), pronto(sa, a.tutti[1]), pronto(sb, b.tutti[0])], [true, true, false]);
+  assert.equal(pronto(sa, a.tutti[0], ALTRA), true, 'chi riprova tiene il suo posto, non ne prende un altro');
+  assert.equal(posti.occupati, 2);
+  assert.deepEqual(sb.perRegia().schermi.map((s) => s.relay), [false, undefined], 'la regia sa chi prova solo la strada diretta');
+  a.schermi.comanda(a.sala, { azione: 'scollega', id: a.tutti[0].id });
+  assert.equal(pronto(sb, b.tutti[0], ALTRA), true, 'schermo tolto: al tentativo dopo il posto c’è');
+  assert.equal(pronto(sb, b.tutti[1]), false);
+  sa.ferma('fermata');
+  assert.equal(pronto(sb, b.tutti[1]), true, 'demo finita');
+  b.sala.revokeRegiaToken();
+  assert.equal(sb.fine, 'sala-chiusa');
+  assert.equal(posti.occupati, 0);
+});
+
+test('posti TURN: una demo sostituita li rende tutti a quella nuova', () => {
+  const posti = new PostiTurn(1);
+  const { tutti: [x], avvia } = banco(1, undefined, undefined, { posti });
+  avvia().daSchermo(x, { tipo: 'pronto', tratta: TRATTA }, () => []);
+  assert.equal((avvia().daSchermo(x, { tipo: 'pronto', tratta: TRATTA }, () => []) as { relay?: boolean }).relay, true);
+});
+
+test('schermo perso: il posto si libera, la regia chiude il collegamento, e al ritorno riprende', async () => {
+  const posti = new PostiTurn(1);
+  const { tutti: [x, y], avvia } = banco(2, undefined, undefined, { posti, schermoPersoMs: 120 });
+  const s = avvia();
+  const pronto = (z: Schermo) => (s.daSchermo(z, { tipo: 'pronto', tratta: TRATTA }, () => []) as { relay?: boolean }).relay;
+  assert.equal(pronto(x), true);
+  for (let i = 0; i < 8; i += 1) { x.vistoIl = Date.now(); await aspetta(25); }
+  assert.equal(posti.occupati, 1, 'finché dà notizie resta suo');
+  await aspetta(250);
+  assert.equal(posti.occupati, 0);
+  assert.deepEqual([s.perRegia().schermi[0].stato, s.messaggiRegia(0), s.perSchermo(x).tratta], ['attesa', [], '']);
+  assert.equal(s.fine, undefined, 'la demo continua');
+  y.vistoIl = x.vistoIl = Date.now();
+  assert.equal(pronto(x), true);
+  s.ferma('fermata');
+});
+
 // --- HTTP ---------------------------------------------------------------------------------
 
 const posta = (url: string, corpo: unknown, headers: Record<string, string> = {}) =>
@@ -340,6 +391,24 @@ test('HTTP: giro intero; i messaggi vanno solo alla regia e allo schermo giusti,
     for (const f of [x.flusso, eventi]) assert.ok(!f.grezzo.includes(SEGRETO_TURN) && !f.grezzo.includes(ta));
     assert.doesNotMatch(x.flusso.grezzo, /NOTA-SEGRETA/);
   }, { stun: ['stun:s.example.org'], turn: { indirizzi: ['turn:t.example.org'], segreto: SEGRETO_TURN, durataS: 600 } });
+});
+
+test('HTTP: oltre il tetto niente credenziali TURN, né alla regia né allo schermo; la regia lo sa', async () => {
+  await conServer(async ({ base, apri, schermo }) => {
+    const esiti: unknown[] = [];
+    for (const sala of ['alfa', 'beta']) {
+      const token = await apri(sala);
+      const x = await schermo(sala, token);
+      const h = { 'x-regia-token': token };
+      const { id } = await (await posta(`${base}/live/${sala}/specchio`, { azione: 'avvia', schermi: [x.id] }, h)).json();
+      const eventi = await new Flusso().apri(`${base}/live/${sala}/specchio/eventi`, { ...h, 'x-specchio': id });
+      const { ice } = await (await posta(`${base}/schermo/api/specchio`, { id, tipo: 'pronto', tratta: TRATTA }, { cookie: x.cookie })).json();
+      const stato = await eventi.finche((f) => f.messaggi.length === 1);
+      esiti.push([...[ice, eventi.messaggi[0].ice].map((i) => i.map((s: { credential?: string }) => s.credential !== undefined)), stato.schermi[0].relay]);
+      eventi.stacca();
+    }
+    assert.deepEqual(esiti, [[[false, true], [false, true], true], [[false], [false], false]]);
+  }, { stun: ['stun:s.example.org'], turn: { indirizzi: ['turn:t.example.org'], segreto: SEGRETO_TURN, durataS: 600, massimo: 1 } });
 });
 
 test('HTTP: chi non è la regia di questa sala, o uno schermo scelto, resta fuori', async () => {

@@ -125,11 +125,14 @@ Pair at least one screen, press "Demo" in the presenter view, choose what to sho
 | `DIFFEREN_LIVE_TURN_URLS` | Comma separated, `turn:host:3478?transport=udp`, `turns:host:5349?transport=tcp`. |
 | `DIFFEREN_LIVE_TURN_SECRET` | Shared secret, at least 16 bytes (coturn: `use-auth-secret` and `static-auth-secret`). Never sent to a browser, which only gets short-lived credentials. |
 | `DIFFEREN_LIVE_TURN_TTL` | Lifetime of those credentials in seconds, 300 to 86400, default 3600. |
+| `DIFFEREN_LIVE_TURN_MAX` | How many connections (one per screen in a demo) hold TURN credentials at the same time, in the whole service. 1 to 1000, default 4. |
+
+A connection takes two relay ports on the TURN server for each address in `DIFFEREN_LIVE_TURN_URLS`, twice that if the server also answers on IPv6. So the default of 4 means 16 ports with two addresses, 32 at worst: raise it only if the server has room. Beyond the cap the demo still starts, tries only the direct path and says so in the presenter view. The cap does not take back credentials already given, which work until they expire: set quotas on the TURN server too ([SPECCHIO.md](SPECCHIO.md#turn-server-quanto-ne-usa-la-demo)).
 
 - Browsers allow screen capture only on `https://` pages or on `localhost`, and only on a computer. On iPhone and Android the presenter view says so. A future app can be the sender: the protocol is in [SPECCHIO.md](SPECCHIO.md).
 - Your device sends one copy per screen: about 6 Mbit/s upload in total, up to 1920×1080, up to 24 frames per second (15 with three or four screens). Tuned for sharp text, not for films.
 - Tab audio is optional and off at first. A screen that nobody has clicked may stay silent: the presenter view tells you.
-- Tested with real video between separate current Chrome instances on one computer. Not yet tried on real TVs, on Firefox or Safari, through a TURN server, or across networks.
+- Tested with real video between separate current Chrome instances on one computer. The relayed path was tried with a minimal test TURN server, not with coturn. Not yet tried on real TVs, on Firefox or Safari, or across networks.
 
 ## Updating a running service
 
@@ -141,7 +144,7 @@ curl -s -X POST -H "x-admin-key: $KEY" -H 'content-type: application/json' \
   -d '{"azione":"entra"}' http://127.0.0.1:4173/gestione/api/manutenzione
 ```
 
-- While it is on, opening rooms and pairing screens or glasses answers 503, and `/gestione` says "Aggiornamento in corso, riprova tra poco". `GET` on the same address returns `sale` (open rooms) and `inCorso` (requests still being answered): stop the service when `inCorso` is 0.
+- While it is on, opening rooms and pairing screens or glasses answers 503, and `/gestione` says "Aggiornamento in corso, riprova tra poco". `GET` on the same address returns `sale` (open rooms) and `inCorso` (requests still being answered): stop the service only when `attiva` is still true and `inCorso` is 0. If `attiva` is false the 15 minutes ran out and a real room may be open: `entra` again first.
 - To start the new version with the door closed, `touch /run/differen-live-manutenzione` before starting it (`DIFFEREN_LIVE_MANUTENZIONE_FILE` in the systemd unit). Then `entra` again: the answer contains `prova`, a pass. Requests carrying it in `x-prova-manutenzione` can open a room to try the new version; nobody else can.
 - When the checks are done, remove the file and send `{"azione":"esci"}`. Trial rooms close there. If the checks fail, go back to the old version: no real room was ever opened on the new one.
 - It ends by itself after 15 minutes, counted from the file for a service that restarts: an interrupted update cannot leave the service closed for good. Repeat `entra` to renew it.

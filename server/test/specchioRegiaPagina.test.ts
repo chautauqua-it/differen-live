@@ -116,3 +116,18 @@ test('pausa: uno schermo che si ricollega non riceve nulla; alla ripresa parte u
   assert.ok([r.video, r.audio, ...r.video.copie, ...r.audio.copie].every((t) => t.ferma));
   assert.ok(r.pc.every((p) => p.connectionState === 'closed'));
 });
+
+test('server TURN al completo: la regia lo dice; uno schermo perso non tiene aperto il collegamento', async () => {
+  const r = await regia();
+  assert.equal(r.pc[0].config.bundlePolicy, 'max-bundle', 'audio e video su una porta sola del server TURN');
+  await r.stato('collegamento', { relay: false });
+  assert.match(r.testi(), /server di appoggio è al completo: provo solo la strada diretta/);
+  await r.stato('collegamento', { relay: true });
+  assert.doesNotMatch(r.testi(), /al completo/);
+  r.pc[0].connectionState = 'connected';
+  r.pc[0].onconnectionstatechange();
+  await r.stato('in-onda', { relay: false });
+  assert.match(r.testi(), /In onda per la strada diretta: il server di appoggio è al completo/);
+  await r.stato('attesa');
+  assert.equal(r.pc[0].connectionState, 'closed');
+});

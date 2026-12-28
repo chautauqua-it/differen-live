@@ -55,7 +55,7 @@
   }
 
   function apri(chi, ice) {
-    var pc = new RTCPeerConnection({ iceServers: ice });
+    var pc = new RTCPeerConnection({ iceServers: ice, bundlePolicy: 'max-bundle' });
     chi.pc = pc;
     var candidati = [];
     var raccolta = 0;
