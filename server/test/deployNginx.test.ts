@@ -16,6 +16,14 @@ test('nginx: ogni flusso di eventi passa senza accumulo', () => {
   for (const altro of ['/lenti', '/lenti/comando', '/lenti/api/v1/codice', '/live/x/comando']) assert.ok(!rotta.test(altro), altro);
 });
 
+test('nginx: gli appunti più lunghi che il servizio accetta passano, senza file temporanei', () => {
+  const blocco = /location ~ \^\/\(gestione\S* \{([^}]*)\}/.exec(leggi('nginx-live.example.org.conf'));
+  const massimo = Number(/MAX_CORPO_APPUNTI = ([\d_]+)/.exec(readFileSync(new URL('../src/gestioneApi.ts', import.meta.url), 'utf8'))![1].replaceAll('_', ''));
+  for (const nome of ['client_max_body_size', 'client_body_buffer_size']) {
+    assert.ok(Number(new RegExp(`^\\s*${nome} (\\d+)k;`, 'm').exec(blocco![1])?.[1]) * 1024 >= massimo, nome);
+  }
+});
+
 test('nginx: i link che aprono qualcosa non finiscono nel registro', () => {
   const regole = [...leggi('nginx-limit-req-zone.conf').matchAll(/^\s*"?~(\^\/\S+?)"? (\/\S+?-)\$\w+;$/gm)].map((m) => ({ da: new RegExp(m[1]), a: m[2] }));
   const segreto = 'aB3_-'.repeat(8) + 'xyz';
