@@ -641,6 +641,7 @@ export function getRelatoreJs(): string {
     renderPollLive(snap.poll);
     renderDomande(snap);
     renderTempo(snap);
+    document.dispatchEvent(new CustomEvent('dl-regia', { detail: snap }));
   }
   ${sseConnectSnippet(
     'regiaPath',
@@ -682,6 +683,7 @@ export function renderPresenterPage(presentationId: string, regiaToken: string, 
 <title>differen live! — relatore</title>
 <link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/relatore.css">
+<link rel="stylesheet" href="/live/assets/ascolto.css">
 ${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}</head>
 <body>
 <div class="dl-top-row">
@@ -742,6 +744,7 @@ ${opzioni.seguito ? SEGUITO_RELATORE_CORPO : ''}<div class="dl-domande-panel" id
 </div>
 <script type="application/json" id="dl-config">${config}</script>
 <script src="/live/assets/palco.js"></script>
+<script src="/live/assets/ascolto.js"></script>
 <script src="/live/assets/relatore.js"></script>
 ${opzioni.seguito ? SEGUITO_RELATORE_SCRIPT : ''}</body>
 </html>

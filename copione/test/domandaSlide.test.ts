@@ -130,7 +130,9 @@ test('ExternalCommandProvider: annullare ferma subito la chiamata e anche i proc
     const figlio = Number(readFileSync(pidFile, 'utf8'));
     controller.abort();
     await rifiutata;
-    await attesa(200);
+    // Su un computer carico la fine del processo può tardare: si aspetta, ma ben meno dei 30 s di «sleep».
+    const vivo = () => { try { process.kill(figlio, 0); return true; } catch { return false; } };
+    for (let i = 0; i < 100 && vivo(); i += 1) await attesa(50);
     assert.throws(() => process.kill(figlio, 0), /ESRCH/, 'il processo figlio deve essere terminato');
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -1,0 +1,51 @@
+.dl-ascolto-spia {
+  position: fixed; inset: 0 0 auto 0; z-index: 30; height: 2.9rem; padding: 0 0.6rem;
+  display: flex; align-items: center; gap: 0.6rem; background: var(--danger); color: #111; font-weight: 600;
+}
+.dl-ascolto-testo { flex: 1; }
+.dl-ascolto-punto { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: #111; flex-shrink: 0; }
+.dl-ascolto-punto.dl-mio { box-shadow: 0 0 0 calc(var(--livello, 0) * 0.45rem) rgb(17 17 17 / 0.35); }
+.dl-ascolto-ferma { min-height: 2.2rem; padding: 0 1.2rem; border: none; border-radius: 0.5rem; background: #111; color: #fff; font-size: 1rem; font-weight: 600; }
+/* L'indicatore resta visibile anche sopra i pannelli a tutto schermo. */
+body.dl-ascolta { padding-top: 3.5rem; }
+.dl-ascolta .dl-domande-panel { top: 2.9rem; }
+
+.dl-ascolto-scheda { background: var(--panel); border-radius: 0.6rem; padding: 0.7rem 0.8rem; display: flex; flex-direction: column; gap: 0.6rem; max-height: 36vh; overflow-y: auto; flex-shrink: 0; }
+.dl-ascolto-scheda .dl-avviso { margin: 0; }
+.dl-ascolto-riga { display: flex; align-items: center; gap: 0.5rem; padding-left: 0.6rem; border-left: 4px solid var(--accent); line-height: 1.3; }
+.dl-ascolto-riga > span { flex: 1; }
+.dl-ascolto-riga small { display: block; color: var(--muted); }
+.dl-ascolto-riga .dl-azione { flex: 0 0 auto; min-width: 2.9rem; }
+.dl-ascolto-numero { border-left-color: var(--danger); }
+.dl-ascolto-punti { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; line-height: 1.3; }
+.dl-ascolto-punti li { padding-left: 1.5rem; position: relative; }
+.dl-ascolto-punti li::before { content: '○'; position: absolute; left: 0.1rem; }
+.dl-ascolto-punti .dl-detto { color: var(--muted); }
+.dl-ascolto-punti .dl-detto::before { content: '✓'; color: var(--ok); font-weight: 700; }
+.dl-ascolto-piede { font-size: 0.95rem; }
+.dl-ascolto-ritardo { color: var(--danger); font-weight: 600; }
+.dl-ascolto-link { padding: 0; border: none; background: none; color: var(--accent); font-size: 0.95rem; text-align: left; text-decoration: underline; min-height: 2rem; }
+.dl-ascolto-indietro { font-size: 0.95rem; color: var(--muted); }
+.dl-ascolto-indietro summary { min-height: 1.8rem; }
+.dl-ascolto-indietro p { margin: 0.2rem 0; }
+
+.dl-ascolta .dl-notes { min-height: 5.5rem; }
+/* Quattro pulsanti: due per riga sul telefono, altrimenti le parole si spezzano. */
+@media (max-width: 899px) {
+  .dl-poll-row:has(#dl-ascolto-toggle) { display: grid; grid-template-columns: 1fr 1fr; }
+  .dl-poll-row:has(#dl-ascolto-toggle) .dl-poll-toggle { padding: 0.65rem 0.4rem; }
+}
+
+.dl-ascolto-spiega p { margin: 0 0 0.7rem; line-height: 1.45; }
+.dl-ascolto-modi { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.dl-ascolto-modi legend { padding: 0; margin-bottom: 0.6rem; color: var(--muted); }
+.dl-ascolto-modo { display: flex; gap: 0.7rem; background: var(--panel); border-radius: 0.6rem; padding: 0.8rem; }
+.dl-ascolto-modo input { width: 1.3rem; height: 1.3rem; flex-shrink: 0; }
+.dl-ascolto-modo small { display: block; margin-top: 0.2rem; font-size: 0.9rem; color: var(--muted); }
+.dl-ascolto-accendi { flex: 0 0 auto; min-height: 3.2rem; }
+
+@media (min-width: 900px) {
+  body.dl-ascolta { padding-top: 4rem; }
+  .dl-ascolto-scheda { grid-row: 2; }
+  .dl-ascolta .dl-timer-row { grid-row: 1; }
+}

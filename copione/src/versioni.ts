@@ -226,7 +226,7 @@ export function numeriScomparsi(originale: TestoSlide, proposto: TestoSlide, lin
   return [...origNumeri].filter((n) => !propNumeri.has(n));
 }
 
-const PAROLE_COMUNI: Record<Lingua, Set<string>> = {
+export const PAROLE_COMUNI: Record<Lingua, Set<string>> = {
   it: new Set('il lo la gli le un una di del della dei che è e per con non sono si nel alla da questo come più'.split(' ')),
   en: new Set('the a an of and is are to in for with not on that this we our it be from as more'.split(' ')),
 };

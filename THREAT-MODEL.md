@@ -35,6 +35,8 @@ Endpoint pubblici (nessuna autenticazione):
 Endpoint con token di regia (nel link, non autenticazione forte):
 - `GET /live/<id>/relatore?token=...` — pagina + SSE con note del relatore.
 - `POST /live/<id>/comando` — cambia slide, sondaggi, moderazione, slide dal vivo.
+- `POST /live/<id>/ascolto/comando`, `/ascolto/audio` — la regia che ascolta
+  (§3quinquies). Token solo nell'intestazione, mai nell'indirizzo.
 - `GET /live/<id>/slide-dal-vivo.md` — slide nate dal vivo, con le note.
 
 Sala di prova (`/prova/<id>/...`): superficie **separata e indipendente** dal
@@ -77,6 +79,8 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 | Voti ai sondaggi | `LiveSession` (in memoria) | **No** (anonimi: un `voterId` opaco da cookie, non legato a un nome) | Chiunque guardi lo schermo/i risultati (aggregati, mai per persona) |
 | Domande del pubblico | `DomandeLive` (in memoria) | **Possibile** (testo libero) | In attesa: solo relatore. Approvate: pubblico. Preparando una slide, il testo va al modello configurato. Scartate: cancellate |
 | Proposta di slide e note generate | `DomandeLive` (in memoria) | No | Solo relatore, fino a «Mostra»; le note restano solo sue |
+| Voce del relatore e di chi gli sta vicino | Memoria, per i secondi della trascrizione | **Sì** | Nessuno: va solo al motore locale |
+| Parole trascritte | `AscoltoLive` (in memoria, ultimi 14 secondi) | **Sì** | Nessuno, nemmeno la vista relatore, che riceve solo suggerimenti, punti toccati e numeri diversi |
 | Note del relatore | `ParsedSlide.notes` | No (contenuto editoriale) | Solo con token di regia valido |
 | Sala di prova: ciò che il relatore scrive per la voce, risposte, interruzioni/reazioni | `SalaProvaSession` (in memoria) | Possibile (testo libero del relatore) | Solo chi ha il token della sala di prova; mai le note (`materialeProvaDa` costruisce il materiale da titolo+testo pubblico, le note non entrano nella struttura) |
 | Domande post-incontro e risposte («continua») | `continua/<id>.json` (append, con cancellazione reale) | Possibile (testo libero del destinatario) | Solo quel destinatario (isolato per `recipientId`) e chi presenta; il testo approvato per il riuso non porta mai il nome di chi ha chiesto |
@@ -222,6 +226,39 @@ comunque contenuto non destinato ai log).
   `controllaRiscrittura` accetta una frase solo se ha le stesse parole, nello
   stesso ordine, con in più articoli, «di/a/vi» e l'infinito portato alla prima
   persona. Responsabili, scadenze, saluti e sondaggi li scrive il codice.
+
+## 3sexies. La regia che ascolta
+
+- **Accensione**: spenta all'avvio e se manca il motore locale. La accende solo
+  il relatore con un tocco; una barra rossa con «Ferma» resta visibile su ogni
+  sua pagina, anche sopra i pannelli. Si spegne con quel tocco, chiudendo la
+  pagina, alla fine della sessione, con la revoca della regia o dopo 45 secondi
+  senza notizie dal microfono.
+- **Audio**: il browser taglia pezzi di 7 secondi al massimo e non manda il
+  silenzio. Il server li tiene in memoria (3 in fila al massimo) e li passa a
+  `whisper-cli` dallo standard input: nessun file temporaneo, nemmeno se il
+  processo cade. Attenzione al proxy: nginx scrive su disco i corpi più grandi
+  del suo buffer, perciò in `deploy/` quella rotta ha un buffer che li contiene.
+- **Testo**: solo parole degli ultimi 14 secondi; allo stop si cancella tutto e
+  la trascrizione in corso si interrompe. Mai nei registri, negli errori o
+  negli stati inviati.
+- **Nessun fornitore**: senza motore locale c'è un errore, mai un ripiego. Il
+  modello si sceglie solo dall'ambiente, con percorsi assoluti.
+- **Verso il pubblico**: lo stato dell'ascolto si aggiunge solo allo stream
+  `/regia`, fuori dagli snapshot. Accendere o ascoltare non sveglia `/eventi`.
+  Un cambio di slide deciso dalla regia si vede, com'è giusto, come ogni altro.
+- **Permesso del browser**: `Permissions-Policy` nega microfono, camera e
+  posizione ovunque; il microfono si apre solo sulla vista relatore valida.
+- **Altri siti**: serve un'intestazione con il token, più il controllo
+  dell'origine. L'audio entra solo con l'id del microfono attivo.
+- **Processo**: `execFile` con argomenti in array, ambiente ridotto, 15 secondi
+  al massimo, 2 processi insieme in tutto il servizio, 12 pezzi ogni 10 secondi
+  per sessione, 8 secondi di audio per pezzo.
+- **Chi parla vicino al microfono** può far proporre una slide, o farla
+  avanzare di un passo se il relatore ha scelto «Avanza da sola»: è annullabile
+  e non va mai su una slide lontana.
+- **Limite**: chi amministra il server può leggere la memoria del processo. Le
+  persone in sala vanno informate che il microfono è acceso.
 
 ## 4. Rischi e mitigazioni
 

@@ -115,6 +115,8 @@ interface PercorsoInterno {
   secondiStimati: number;
   saltate: SlideInScena[];
   raggiungibile: boolean;
+  /** Quando il relatore ha detto «mi restano N minuti». */
+  chiestoIl: number;
 }
 
 export interface PresenterSnapshot extends Omit<ViewerSnapshot, 'domande'> {
@@ -347,6 +349,24 @@ export class LiveSession extends EventEmitter {
   /** Ferma ogni preparazione in corso (sessione sostituita, tolta o regia revocata). */
   chiudi(): void {
     this.domande.chiudi();
+    this.emit('fine');
+  }
+
+  /** Per la regia che ascolta (`ascolto.ts`): solo sul server, non entra in nessuno snapshot. */
+  perAscolto() {
+    const p = this.percorsoAttivo;
+    return {
+      indice: this.currentIndex,
+      passo: this.passo,
+      prossima: this.vicina(1),
+      /** Fuori dal percorso normale: qui non ci si muove mai da soli. */
+      deviazione: this.insieme || this.filo !== null || this.slides[this.currentIndex].dalVivo === true,
+      /** Fine del tempo indicato dal relatore, in millisecondi. */
+      scadenza: p ? p.chiestoIl + p.minuti * 60_000 : null,
+      slides: this.slides.map((s) => ({
+        chiave: s.chiave, title: s.title, text: s.text, notes: s.notes, passi: s.vista.passi, chiusa: s.chiusa === true, secondi: this.secondiStimatiSlide(s),
+      })),
+    };
   }
 
   get regiaTokenExpiresAt(): Date {
@@ -524,7 +544,7 @@ export class LiveSession extends EventEmitter {
       .map((s, i) => ({ s, numero: i + 1 }))
       .filter(({ s, numero }) => numero > this.currentIndex + 1 && !s.dalVivo && (!s.chiusa || this.percorsoAttivo?.saltate.includes(s)));
     if (restanti.length === 0) {
-      this.anteprimaTempo = { minuti, secondiStimati: 0, saltate: [], raggiungibile: true };
+      this.anteprimaTempo = { minuti, secondiStimati: 0, saltate: [], raggiungibile: true, chiestoIl: Date.now() };
       this.emit('change');
       return { ok: true };
     }
@@ -542,7 +562,7 @@ export class LiveSession extends EventEmitter {
       }
     }
     const saltate = restanti.filter(({ numero }) => !tenute.has(numero)).map(({ s }) => s);
-    this.anteprimaTempo = { minuti, secondiStimati: usati, saltate, raggiungibile };
+    this.anteprimaTempo = { minuti, secondiStimati: usati, saltate, raggiungibile, chiestoIl: Date.now() };
     this.emit('change');
     return { ok: true };
   }

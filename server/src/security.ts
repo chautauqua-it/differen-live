@@ -248,12 +248,17 @@ export const HTML_CSP =
 /** CSP minima per risposte non-HTML (asset, JSON, SVG): non eseguono comunque nulla. */
 export const NON_HTML_CSP = "default-src 'none'; frame-ancestors 'none'";
 
+/** Nessuna pagina può chiedere questi permessi, tranne il microfono sulla vista relatore (`CON_MICROFONO`). */
+export const SENZA_PERMESSI = 'microphone=(), camera=(), geolocation=()';
+export const CON_MICROFONO = 'microphone=(self), camera=(), geolocation=()';
+
 export function securityHeaders(contentSecurityPolicy: string): Record<string, string> {
   return {
     'content-security-policy': contentSecurityPolicy,
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
     'x-frame-options': 'DENY',
+    'permissions-policy': SENZA_PERMESSI,
   };
 }
 

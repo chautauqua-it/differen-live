@@ -22,6 +22,7 @@ Made to be a companion to [Hype](https://github.com/omacom/hype), the presentati
 - **Marked PDF**: every download carries a visible and an invisible code for its recipient.
 - **Rehearsal room**: before the real thing, an audience of three agents (Sceptic, Engineer, Decision-maker) follows your slides. You can type what you would say out loud; at most one of the three interrupts per slide, with a short question that quotes the slide, and reacts once you answer (in writing, or marked as answered out loud). At the end, a report lists, slide by slide, where each one got stuck, why, and what they would change — downloadable as Markdown. The audience only ever sees the public slide content and what you typed for the voice: never your speaker notes. Presenter-only, with its own token, independent from a Live session; needs a model assigned to the "rehearsal room" task in Models, or it stays off with a clear explanation.
 - **One story, many versions**: from an original deck that never changes, get a version for a given duration, audience and language. It starts as a proposal — slide by slide (kept, shortened, translated, dropped, and why) — you can put a slide back in or take it out, and only then does the file get written, next to the original, never overwriting without an explicit confirmation. Numbers, dates, units and links are checked by code, never invented, with at most two drafts and a fallback to the original text, flagged, if a rewrite does not pass; tables, widgets, drawings, images and code keep their structure and values. In another language their labels are translated one by one, put back by code and listed for you to check; numbers move to that language's format. Speaker notes are copied as-is, never translated. Live, saying "I have N minutes left" works out a shorter path on the spot, no model, with a preview to confirm or cancel. Needs a model assigned to the "versions" task in Models, or it still works for duration alone, with audience and language explained as off. Review page at `/versioni/<id>` (admin key); also `node copione/src/cli.ts versione proponi|scrivi|stato`.
+- **The director that listens**: while you speak, the presenter view follows you. It proposes the slide you are talking about (or moves on by itself, if you choose so, one step at a time and undoable), ticks off the points in your notes, tells you quietly when a number you said differs from the slide, and uses "I have N minutes left" to say whether you are late. Off until you tap it on, with a red bar and a Stop button always in sight. Speech is transcribed by a local [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on your server, never by an external service; audio and text stay in memory and are gone when you stop. Matching is plain code, no language model. See [Listening](#listening).
 - **Home page for the presenter**: at `/gestione` (admin key) you open and close the room, prepare a rehearsal, and create, copy or revoke personal links, each with its own expiry.
 - **The presentation that keeps answering**: after the meeting, whoever has a personal link can ask questions there. Off by default: the presenter reads exactly what can be used (the visible text of the slides, plus answers a person approved for reuse) and approves it. An answer covered by that content arrives in seconds, with the slide it comes from; if only part is covered, it says so; otherwise the recipient can send the question to the presenter and read the reply on the same link. Citations, numbers and links are checked by code, and the "I don't know" is never written by the model. Automatic and human answers are labelled. If the file changes, automatic answers stop until it is approved again. Questions are private to each link and deleted after 90 days (configurable). Presenter page at `/continua/<id>` (admin key). There is no email or webhook yet: waiting questions show on that page. Without a model, only the way to a person stays on.
 - **From the room to the project**: while speaking, one tap on the phone marks a promise or a decision, with the slide on screen; text, owner and due date can wait. A question can become "I'll answer later". When the room closes, `/seguito/<id>` (admin key) gathers them with unanswered questions and poll results. You edit, merge, discard or approve each one, and only approved items leave: a summary email to copy or download (the app never sends it), CSV, Markdown and a [versioned JSON](SEGUITO.md), or your own connector. A model is optional and can only smooth the wording: code rejects any sentence that adds, drops or changes a word that matters. Nothing here is ever shown to the audience. Deleted after 90 days (configurable).
@@ -81,6 +82,24 @@ So far the three APIs have been tested against local stand-ins, not against the 
 | `COPIONE_LLM_CMD` | Optional command that reads a JSON prompt and prints text. Used until you choose a default model, and only settable here. |
 
 The command line uses the same settings when `DIFFEREN_LIVE_DATA_DIR` and the secret are set. `copione/scripts/llm-claude.sh` is an example command for local trials only: do not use it at a public event, see section 6 of the threat model. Try the question flow with `node scripts/demo.ts 4173 biblioteca-quartiere`.
+
+## Listening
+
+Off unless you point the server to a local whisper.cpp (1.9.5 or later) and a model:
+
+| Variable | Meaning |
+|---|---|
+| `DIFFEREN_LIVE_WHISPER_CMD` | Absolute path of `whisper-cli`. |
+| `DIFFEREN_LIVE_WHISPER_MODEL` | Absolute path of a multilingual ggml model. `small` is a good start. |
+| `DIFFEREN_LIVE_WHISPER_THREADS` | Threads per transcription, default 4. |
+
+```sh
+DIFFEREN_LIVE_WHISPER_CMD=/usr/bin/whisper-cli DIFFEREN_LIVE_WHISPER_MODEL=/srv/models/ggml-small.bin npm run demo
+```
+
+- Browsers give the microphone only to `https://` pages or to `localhost`. The presenter view says so when that is the problem.
+- If your notes have a bullet list, those are the points to cover; otherwise every sentence is, except sources, stage directions and lines starting with "Riservato:" or "Confidential:".
+- Italian and English. The transcription has to keep up with speech: try it on your own server before the event.
 
 ## Format
 

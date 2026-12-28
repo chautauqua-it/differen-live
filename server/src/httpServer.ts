@@ -46,6 +46,8 @@ import {
 } from './live.ts';
 import { encodeQrSvg, QrTooLongError } from './qr.ts';
 import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
+import { ascoltoAssets, creaAscoltoApi, type AscoltoApi } from './ascoltoApi.ts';
+import type { Trascrittore } from './trascrittore.ts';
 import { provaAssets, renderProvaPage, renderProvaErrorPage } from './provaPages.ts';
 import {
   SalaProvaRegistry,
@@ -55,6 +57,7 @@ import {
   type SalaProvaCommand,
 } from './salaProva.ts';
 import {
+  CON_MICROFONO,
   ConnectionLimiter,
   FINESTRA_NUOVE_PERSONE_MS,
   HTML_CSP,
@@ -130,10 +133,12 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   seguitoProvider?: LlmProvider;
   /** Dove consegnare le voci approvate, su richiesta di chi presenta: vedi SEGUITO.md. */
   connettoreSeguito?: ConnettoreSeguito;
+  /** Motore di trascrizione locale per «la regia che ascolta»; se manca, resta spenta e lo dice. */
+  trascrittore?: Trascrittore;
 }
 
 const VOTER_COOKIE = 'differen_live_voter';
-const LIVE_ASSETS = liveAssets();
+const LIVE_ASSETS = { ...liveAssets(), ...ascoltoAssets() };
 const PROVA_ASSETS = provaAssets();
 
 export function withSecurity(csp: string, headers: Record<string, string> = {}): Record<string, string> {
@@ -390,11 +395,12 @@ export function createHttpServer(deps: HttpServerDeps): Server {
   const continuaPubblico = continuaDeps && creaContinuaPubblico(continuaDeps);
 
   const seguito = deps.seguitoStore && creaSeguito({ ...deps, store: deps.seguitoStore });
+  const ascoltoApi = creaAscoltoApi(deps.trascrittore);
   const gestioneApi = deps.archivioLink && creaGestioneApi({ ...deps, archivioLink: deps.archivioLink });
 
   return createServer((req, res) => {
     try {
-      handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico, gestioneApi, seguito);
+      handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico, gestioneApi, seguito, ascoltoApi);
     } catch (err) {
       sendInternalError(res, err);
     }
@@ -469,6 +475,7 @@ function handleRequest(
   continuaPubblico?: ContinuaPubblico,
   gestioneApi?: GestioneApi,
   seguito?: Seguito,
+  ascoltoApi?: AscoltoApi,
 ): void {
   let url: URL;
   try {
@@ -721,7 +728,7 @@ function handleRequest(
         sendHtml(res, 403, renderPresenterErrorPage('Token di regia mancante, scaduto, revocato o non valido.'));
         return;
       }
-      sendHtml(res, 200, renderPresenterPage(presentationId, token, { seguito: seguito !== undefined }));
+      sendHtml(res, 200, renderPresenterPage(presentationId, token, { seguito: seguito !== undefined }), ascoltoApi?.disponibile ? { 'permissions-policy': CON_MICROFONO } : {});
       return;
     }
 
@@ -760,6 +767,13 @@ function handleRequest(
     }
     // Stessa risposta per «non esiste» e «non ancora mostrato»: non si rivela che cosa arriverà.
     sendFile(req, res, percorso);
+    return;
+  }
+
+  // --- La regia che ascolta: solo per il relatore ------------------------
+  const ascoltoMatch = url.pathname.match(/^\/live\/([^/]+)\/ascolto\/(comando|audio)$/);
+  if (ascoltoApi && ascoltoMatch && method === 'POST') {
+    ascoltoApi.gestisci(req, res, deps.liveRegistry.get(decodeURIComponent(ascoltoMatch[1])), ascoltoMatch[2] as 'comando' | 'audio').catch((err) => sendInternalError(res, err));
     return;
   }
 
@@ -1008,7 +1022,7 @@ function handleRequest(
         sendJson(res, 403, { ok: false, message: 'token di regia mancante, scaduto, revocato o non valido' });
         return;
       }
-      startSse(req, res, session, () => session.presenterSnapshot(), {
+      startSse(req, res, ascoltoApi?.sorgente(session) ?? session, () => ({ ...session.presenterSnapshot(), ascolto: ascoltoApi?.stato(session) }), {
         isStillAuthorized: () => session.isRegiaToken(token),
         heartbeatMs: sseHeartbeatMs,
         prepara: creaAlleggeritore() as (dati: unknown) => unknown,
