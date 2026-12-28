@@ -132,12 +132,17 @@ Chi la riceve legge gli appunti: è l'unica vista fuori dalla regia che li ha.
   qualunque momento; si ricontrolla dopo aver ricevuto il corpo.
 - **Fine.** Revoca, sala chiusa, regia revocata o scaduta: l'accesso muore, il
   flusso aperto lo dice e si chiude, la pagina cancella gli appunti.
+- **Senza rete.** Una revoca non può raggiungere chi è scollegato: dopo 45
+  secondi senza notizie dal servizio la pagina cancella gli appunti e lo dice;
+  tornano da soli con la rete. Prima di quel tempo restano, perché una caduta
+  breve non lasci chi parla senza testo. Per le app native la stessa regola è in
+  LENTI.md, ma rispettarla dipende dall'app.
 - **Limiti.** Otto fra link e codici per sala; per IP, 20 in attesa, 40 nuovi
   ogni dieci minuti, 300 richieste e 60 comandi ogni dieci secondi; 4
   collegamenti per vista.
-- **Rischio residuo.** Chi guarda le lenti da vicino, o le ha in mano, legge. Se
-  la rete cade gli appunti restano visibili sulle lenti fino al ritorno della
-  rete, anche dopo una revoca.
+- **Rischio residuo.** Chi guarda le lenti da vicino, o le ha in mano, legge.
+  Dopo una revoca, lenti rimaste senza rete mostrano gli appunti per altri 45
+  secondi al massimo.
 
 ## 2. Dati trattati (classificazione)
 

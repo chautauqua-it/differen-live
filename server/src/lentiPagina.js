@@ -5,6 +5,9 @@
   'use strict';
   function el(id) { return document.getElementById(id); }
   var MAX_RIGHE = 6;
+  // Senza notizie per questo tempo non si sa più se l'accesso vale ancora: gli appunti
+  // si cancellano. Il servizio parla ogni 10 secondi; stessa misura della «Demo».
+  var SILENZIO_MASSIMO = 45000;
   // /lenti = abbinamento con un codice; /lenti/<token> = link dato dalla regia.
   var token = location.pathname.split('/')[2] || '';
   var base = token ? '/lenti/' + encodeURIComponent(token) : '/lenti';
@@ -43,7 +46,7 @@
       riprova = 0;
       var stato;
       try { stato = JSON.parse(ev.data); } catch (e) { return; }
-      if (stato.fase === 'fine') { entra(); return; }
+      if (stato.fase === 'fine') { scorda('Lenti scollegate: chiedo un codice nuovo'); entra(); return; }
       mostra(stato);
       if (!token && Date.now() - presenza > 4000) {
         presenza = Date.now();
@@ -68,6 +71,8 @@
     el('ln-rete').hidden = perso < 3;
     // Senza rete il codice scade: meglio non mostrarne uno che non vale più.
     if (perso === 20 && !el('ln-attesa').hidden) codice('··· ···', 'Rete assente: riprovo da solo', '', false);
+    // L'ora e non il conto dei giri: con il dispositivo in pausa i giri si fermano.
+    if (testo !== null && ultimaVita && Date.now() - ultimaVita > SILENZIO_MASSIMO) scorda('Rete assente: appunti nascosti, tornano da soli');
     segnaTempo();
   }, 1000);
   window.addEventListener('offline', function () { perso = 3; el('ln-rete').hidden = false; });
@@ -85,7 +90,7 @@
 
   // --- Pagine -----------------------------------------------------------------------
 
-  var testo = '';
+  var testo = null; // null = qui non ci sono appunti
   var punto = null;
   var pagine = [''];
   var pagina = 0;
@@ -137,7 +142,7 @@
     el('ln-pagina').textContent = pagine.length > 1 ? (pagina + 1) + '/' + pagine.length + (pagina < pagine.length - 1 ? ' ▸' : '') : '';
   }
   function impagina() {
-    if (el('ln-vista').hidden) return;
+    if (el('ln-vista').hidden || testo === null) return;
     // Se cambia la misura del display si resta più o meno dove si stava leggendo.
     var quota = pagina / pagine.length;
     pagine = dividi(testo);
@@ -169,12 +174,23 @@
     el('ln-spiega').textContent = sopra;
     el('ln-parola').textContent = sotto;
   }
+  /** Degli appunti qui non resta nulla, nemmeno nascosto. */
+  function scorda(perche) {
+    testo = punto = null;
+    pagine = [''];
+    pagina = 0;
+    frecce = false;
+    el('ln-testo').textContent = el('ln-prossimo').textContent = el('ln-pagina').textContent = '';
+    el('ln-vista').hidden = true;
+    el('ln-attesa').hidden = !perche;
+    if (perche) codice('··· ···', perche, '', false);
+  }
   function mostra(stato) {
     var inSala = !!token || stato.fase === 'sala';
     if (stato.fine) {
       finito = true;
       if (fonte) fonte.close();
-      el('ln-vista').hidden = true;
+      scorda('');
       el('ln-messaggio').textContent = 'Questo link non è più valido: chiedi a chi presenta.';
       el('ln-messaggio').hidden = false;
       return;
@@ -182,10 +198,7 @@
     el('ln-vista').hidden = !inSala;
     el('ln-attesa').hidden = inSala;
     if (!inSala) {
-      // Scollegate: degli appunti qui non resta nulla.
-      testo = '';
-      punto = null;
-      el('ln-testo').textContent = el('ln-prossimo').textContent = '';
+      scorda(' ');
       if (stato.fase === 'parola') codice(stato.parola, 'Lenti collegate', 'Gli appunti arrivano fra un momento', true);
       else codice(stato.codice.slice(0, 3) + ' ' + stato.codice.slice(3), 'Nella regia tocca «Lenti» e scrivi', '', false);
       return;

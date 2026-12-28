@@ -47,7 +47,11 @@ Each event is one `data:` line with a JSON object. Read `fase`:
 
 **Clock.** `inizio` is when the room opened and `adesso` is the service's time when it sent the event, both in milliseconds since 1970. On arrival compute `adesso - inizio`, then count locally with a monotonic timer. The device's own clock does not matter.
 
-**Network.** The same state is repeated about every 10 seconds as a heartbeat. After 25 seconds of silence show a small "offline" sign, keep the last notes, and reconnect with the same token, waiting 1, 2, 4 and then at most 10 seconds. While waiting for approval, a token without a stream lasts about a minute.
+**Network.** The same state is repeated about every 10 seconds as a heartbeat. After 25 seconds of silence show a small "offline" sign, keep the last notes, and reconnect with the same token, waiting 1, 2, 4 and then at most 10 seconds.
+
+**Notes do not outlive the access.** A device without network cannot know that the presenter has revoked it. So after **45 seconds** without an event (or without a successful `GET stato`), erase the notes from the screen and from memory, say that the network is missing, and keep reconnecting: the next `sala` state brings them back. Count the time the device spent asleep too. Erase them at once on `fine` and on any 401, before asking for a new code. Never write notes to storage. The page at `/lenti` follows the same rule.
+
+While waiting for approval, a token without a stream lasts about a minute.
 
 ## Errors
 

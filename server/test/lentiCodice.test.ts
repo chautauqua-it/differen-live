@@ -201,6 +201,7 @@ function pagina(percorso = '/lenti/tok', altezza = 4 * RIGA) {
     el, richieste, finestra,
     arriva: (s: Record<string, unknown>) => fonte.onmessage({ data: JSON.stringify({ corrente: [], punto: 0, prossimo: null, tempoSecondi: 0, frecce: false, fine: false, ...s }) }),
     passa: (secondi: number) => { for (let i = 0; i < secondi; i += 1) { ora += 1000; cicli.forEach((c) => c()); } },
+    dorme: (secondi: number) => { ora += secondi * 1000; cicli.forEach((c) => c()); },
     cade: () => fonte.onerror(),
     tasto: (key: string) => tasti.keydown({ key, preventDefault() {} }),
   };
@@ -274,5 +275,45 @@ test('pagina lenti: link revocato = messaggio, e gli appunti non si vedono più'
   p.arriva({ corrente: ['ciao'] });
   p.arriva({ fine: true });
   assert.equal(p.el('ln-vista').hidden, true);
+  assert.equal(p.el('ln-testo').textContent, '');
   assert.match(p.el('ln-messaggio').textContent, /non è più valido/);
+});
+
+test('pagina lenti: dopo 45 secondi senza notizie gli appunti si cancellano, e tornano con la rete', () => {
+  for (const cade of [true, false]) {
+    const p = pagina();
+    p.arriva({ corrente: ['SEGRETO'], prossimo: 'POI-SEGRETO' });
+    if (cade) p.cade();
+    p.passa(44);
+    assert.equal(p.el('ln-testo').textContent, 'SEGRETO', 'una caduta breve non toglie gli appunti a chi parla');
+    p.passa(2);
+    assert.equal(p.el('ln-vista').hidden, true);
+    assert.equal(p.el('ln-attesa').hidden, false);
+    assert.match(p.el('ln-spiega').textContent, /Rete assente/);
+    p.finestra.resize();
+    for (const id of ['ln-testo', 'ln-prossimo']) assert.equal(p.el(id).textContent, '', 'nemmeno nascosti');
+    p.finestra.online();
+    p.arriva({ corrente: ['SEGRETO'], prossimo: 'POI-SEGRETO' });
+    assert.equal(p.el('ln-vista').hidden, false);
+    assert.equal(p.el('ln-testo').textContent, 'SEGRETO');
+    assert.equal(p.el('ln-prossimo').textContent, 'Poi: POI-SEGRETO');
+  }
+});
+
+test('pagina lenti: dispositivo risvegliato dopo una lunga pausa = appunti cancellati al primo giro', () => {
+  const p = pagina();
+  p.arriva({ corrente: ['SEGRETO'] });
+  p.dorme(600);
+  assert.equal(p.el('ln-testo').textContent, '');
+});
+
+test('pagina lenti: scollegate dalla regia = appunti cancellati subito, senza aspettare il codice nuovo', () => {
+  const p = pagina('/lenti');
+  return new Promise((r) => setImmediate(r)).then(() => {
+    p.arriva({ fase: 'sala', corrente: ['SEGRETO'], prossimo: 'POI-SEGRETO' });
+    assert.equal(p.el('ln-testo').textContent, 'SEGRETO');
+    p.arriva({ fase: 'fine' });
+    assert.equal(p.el('ln-vista').hidden, true);
+    for (const id of ['ln-testo', 'ln-prossimo']) assert.equal(p.el(id).textContent, '');
+  });
 });
