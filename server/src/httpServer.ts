@@ -51,6 +51,7 @@ import type { ConfigIce } from './ice.ts';
 import type { OpzioniSchermi } from './schermi.ts';
 import { creaLentiApi } from './lentiApi.ts';
 import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
+import { InManutenzioneError, Manutenzione, creaManutenzioneApi, rispondiInManutenzione } from './manutenzione.ts';
 import { ascoltoAssets, creaAscoltoApi, type AscoltoApi } from './ascoltoApi.ts';
 import type { Trascrittore } from './trascrittore.ts';
 import { provaAssets, renderProvaPage, renderProvaErrorPage } from './provaPages.ts';
@@ -88,6 +89,8 @@ export interface RateLimitConfig {
 export interface HttpServerDeps extends DownloadPdfDeps {
   log: AccessLog;
   liveRegistry: LiveRegistry;
+  /** While active nobody opens rooms (manutenzione.ts). Default: one that starts open. */
+  manutenzione?: Manutenzione;
   /** Sale di prova: indipendenti dal canale Live, creabili anche senza una sessione Live attiva. */
   salaProvaRegistry?: SalaProvaRegistry;
   /** Modello per la sala di prova quando manca il pannello Impostazioni · Modelli (es. test, comando esterno dedicato). */
@@ -376,7 +379,9 @@ interface Limiti {
   spettatori: ConnectionLimiter;
 }
 
-export function createHttpServer(deps: HttpServerDeps): Server {
+export function createHttpServer(date: HttpServerDeps): Server {
+  const manutenzione = date.manutenzione ?? new Manutenzione(date.liveRegistry, date.salaProvaRegistry);
+  const deps: HttpServerDeps = { ...date, manutenzione };
   const limite = (scelto: RateLimitConfig | undefined, max: number, windowMs = 10_000) => new RateLimiter(scelto?.max ?? max, scelto?.windowMs ?? windowMs);
   const limiti: Limiti = {
     comando: limite(deps.comandoRateLimit, 30),
@@ -410,10 +415,12 @@ export function createHttpServer(deps: HttpServerDeps): Server {
 
   const schermi = creaSchermiApi(deps, deps.schermi, deps.schermi?.battitoMs);
   const lenti = creaLentiApi(deps);
+  const inManutenzione = creaManutenzioneApi(manutenzione, deps.adminKey);
 
   return createServer((req, res) => {
     try {
       const url = indirizzo(req);
+      if (url && inManutenzione(req, res, url)) return;
       if (url && schermi.gestisci(req, res, url)) return;
       if (url && lenti.gestisci(req, res, url)) return;
       handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico, gestioneApi, seguito, ascoltoApi);
@@ -435,7 +442,8 @@ function indirizzo(req: IncomingMessage): URL | undefined {
 }
 
 /** Apre la sala di una presentazione; undefined se non esiste o non ha slide. */
-export function avviaLive(deps: HttpServerDeps, presentationId: string) {
+export function avviaLive(deps: HttpServerDeps, presentationId: string, req: IncomingMessage) {
+  deps.manutenzione?.ammetti(req);
   const parsed = loadParsedPresentation(deps.presentations, presentationId);
   if (!parsed || parsed.slides.length === 0) return undefined;
   const senzaSlide = deps.cartellaPresentazioni ? new ArchivioAppunti(deps.cartellaPresentazioni).leggi(presentationId) : undefined;
@@ -455,7 +463,8 @@ export function avviaLive(deps: HttpServerDeps, presentationId: string) {
 }
 
 /** Come avviaLive, per la sala di prova. */
-export function avviaProva(deps: HttpServerDeps, registro: SalaProvaRegistry, presentationId: string) {
+export function avviaProva(deps: HttpServerDeps, registro: SalaProvaRegistry, presentationId: string, req: IncomingMessage) {
+  deps.manutenzione?.ammetti(req);
   const parsed = loadParsedPresentation(deps.presentations, presentationId);
   if (!parsed || parsed.slides.length === 0) return undefined;
   const sessione = registro.create({
@@ -821,7 +830,7 @@ function handleRequest(
         return;
       }
       try {
-        const avviata = avviaLive(deps, presentationId);
+        const avviata = avviaLive(deps, presentationId, req);
         if (!avviata) {
           sendJson(res, 404, { ok: false, message: 'presentazione sconosciuta' });
           return;
@@ -836,6 +845,7 @@ function handleRequest(
           ...(avvisi ? { avvisi } : {}),
         });
       } catch (err) {
+        if (err instanceof InManutenzioneError) return rispondiInManutenzione(res);
         if (err instanceof TooManySessionsError) {
           sendJson(res, 503, { ok: false, message: 'troppe sessioni Live attive, riprovare più tardi' });
           return;
@@ -1079,7 +1089,7 @@ function handleRequest(
         return;
       }
       try {
-        const avviata = avviaProva(deps, salaProva, presentationId);
+        const avviata = avviaProva(deps, salaProva, presentationId, req);
         if (!avviata) {
           sendJson(res, 404, { ok: false, message: 'presentazione sconosciuta' });
           return;
@@ -1094,6 +1104,7 @@ function handleRequest(
           ...(avvisi ? { avvisi } : {}),
         });
       } catch (err) {
+        if (err instanceof InManutenzioneError) return rispondiInManutenzione(res);
         if (err instanceof TroppeProveError) {
           sendJson(res, 503, { ok: false, message: 'troppe sale di prova attive, riprovare più tardi' });
           return;

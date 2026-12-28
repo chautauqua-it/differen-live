@@ -172,8 +172,19 @@
     return s;
   }
 
+  /** During an update: the notice stays until the service says it is over. Only the notice changes, not what is being written. */
+  var attesaFine;
+  function segnala(attiva) {
+    clearTimeout(attesaFine);
+    $('manutenzione').hidden = !attiva;
+    if (attiva) attesaFine = setTimeout(function () {
+      chiama('GET', 'stato').then(function (d) { segnala(d.manutenzione); }, function () { segnala(!$('pannello').hidden); });
+    }, 10000);
+  }
+
   function disegna(d) {
     mostra(true);
+    segnala(d.manutenzione);
     ultimoStato = d;
     $('modelli').textContent = '';
     if (d.modelli) $('modelli').appendChild(apri('Impostazioni dei modelli', d.modelli));

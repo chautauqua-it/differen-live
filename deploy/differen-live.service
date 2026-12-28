@@ -29,6 +29,9 @@ User=differen-live
 Group=differen-live
 WorkingDirectory=/opt/differen-live
 EnvironmentFile=/etc/differen-live/env
+# If this file is less than 15 minutes old the service starts closed: nobody
+# opens a room until the updater says so. In /run it is gone after a reboot.
+Environment=DIFFEREN_LIVE_MANUTENZIONE_FILE=/run/differen-live-manutenzione
 # Sotto MemoryMax: vicino al limite Node libera memoria invece di farsi fermare.
 ExecStart=/usr/bin/env node --max-old-space-size=170 /opt/differen-live/server/src/serve.ts
 Restart=on-failure

@@ -18,6 +18,7 @@ import { SeguitoStore } from './seguitoStore.ts';
 import { LiveRegistry } from './live.ts';
 import { SalaProvaRegistry } from './salaProva.ts';
 import { createHttpServer, type HttpServerDeps } from './httpServer.ts';
+import { Manutenzione, manutenzioneAllAvvio } from './manutenzione.ts';
 import { requireHmacSecret, requireAdminKey, ConfigError } from './security.ts';
 import { createProviderFromEnv } from '../../copione/src/provider.ts';
 import { gestoreDaAmbiente } from '../../copione/src/modelli/gestore.ts';
@@ -61,6 +62,8 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   const liveRegistry = new LiveRegistry();
   // Indipendente dal canale Live: la sala di prova esiste anche senza una sessione dal vivo attiva.
   const salaProvaRegistry = new SalaProvaRegistry();
+  const manutenzione = new Manutenzione(liveRegistry, salaProvaRegistry);
+  manutenzioneAllAvvio(manutenzione, env.DIFFEREN_LIVE_MANUTENZIONE_FILE);
   // Senza un comando dichiarato la preparazione delle slide resta spenta (il provider finto serve solo ai test).
   const domandaProvider = env.COPIONE_LLM_CMD?.trim() ? createProviderFromEnv(env) : undefined;
   // Questo è il servizio esposto: per i modelli vale la rete più stretta, salvo scelta esplicita.
@@ -70,7 +73,7 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   } catch (err) {
     throw err instanceof ModelloError ? new ConfigError(err.message) : err;
   }
-  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir, archivioLink: new ArchivioLink(`${config.dataDir}/link.json`), continuaStore: new ContinuaStore(config.dataDir), continuaProvider: domandaProvider,
+  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, manutenzione, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir, archivioLink: new ArchivioLink(`${config.dataDir}/link.json`), continuaStore: new ContinuaStore(config.dataDir), continuaProvider: domandaProvider,
     seguitoStore: new SeguitoStore(config.dataDir),
     seguitoProvider: domandaProvider,
     ice: iceDaAmbiente(env),

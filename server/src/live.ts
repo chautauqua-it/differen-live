@@ -812,6 +812,11 @@ export class LiveRegistry {
     this.osservatore?.chiusa(session);
   }
 
+  /** Ids of the open rooms. */
+  aperte(): string[] {
+    return [...this.sessions.keys()];
+  }
+
   /** Quando il servizio si ferma: ogni sala si chiude come se l'avesse chiusa chi presenta. */
   chiudiTutte(): void {
     for (const id of [...this.sessions.keys()]) this.delete(id);

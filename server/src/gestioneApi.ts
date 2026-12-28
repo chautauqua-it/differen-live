@@ -14,6 +14,7 @@ import { createSignedLink } from './links.ts';
 import { TooManySessionsError } from './live.ts';
 import { TroppeProveError } from './salaProva.ts';
 import { NON_HTML_CSP, RateLimiter, clientIpFrom, readJsonBodyLimited, safeEqual } from './security.ts';
+import { InManutenzioneError, rispondiInManutenzione } from './manutenzione.ts';
 import { revokeLink } from './service.ts';
 import { ArchivioAppunti, RifiutoAppunti } from './senzaSlide.ts';
 
@@ -130,6 +131,7 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
       }),
       modelli: deps.modelli ? `${base}/impostazioni/modelli` : null,
       appunti: [...appunti.values()],
+      manutenzione: deps.manutenzione?.attiva === true,
       appuntiDisponibile: deps.archivioAppunti !== undefined,
     };
   }
@@ -137,7 +139,7 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
   const firma = (l: LinkCreato): string =>
     createSignedLink(deps.secret, { presentationId: l.presentationId, recipientId: l.id, recipientName: l.nome, issuedAt: l.creato, expiresAt: l.scade });
 
-  function esegui(id: string, azione: string, dati: Record<string, unknown>): void {
+  function esegui(req: IncomingMessage, id: string, azione: string, dati: Record<string, unknown>): void {
     // Senza slide non c'è nulla da provare o da mandare: un link mostrerebbe una pagina vuota.
     if ((azione === 'prova' || azione === 'link') && deps.archivioAppunti?.eAppunti(id)) throw new RifiutoGestione('un incontro senza slide non ha sala di prova né link personali');
     if (azione === 'chiudi') {
@@ -145,9 +147,9 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
     } else if (azione === 'avvia') {
       // Riavviare per sbaglio butterebbe fuori una sala in corso.
       if (deps.liveRegistry.get(id)) throw new RifiutoGestione('la sala è già aperta: chiudila prima di riaprirla');
-      if (!avviaLive(deps, id)) throw new RifiutoGestione('presentazione sconosciuta o senza slide');
+      if (!avviaLive(deps, id, req)) throw new RifiutoGestione('presentazione sconosciuta o senza slide');
     } else if (azione === 'prova') {
-      if (!deps.salaProvaRegistry || !avviaProva(deps, deps.salaProvaRegistry, id)) throw new RifiutoGestione('presentazione sconosciuta o senza slide');
+      if (!deps.salaProvaRegistry || !avviaProva(deps, deps.salaProvaRegistry, id, req)) throw new RifiutoGestione('presentazione sconosciuta o senza slide');
     } else if (azione === 'link') {
       const nome = typeof dati.nome === 'string' ? dati.nome.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() : '';
       const giorni = Number(dati.giorni);
@@ -245,10 +247,11 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
     const appunti = /^appunti\/(salva|elimina)$/.exec(azione);
     if (metodo === 'POST' ? !m && !appunti : azione !== 'stato') return no(404, 'non trovato');
     try {
-      if (m) esegui(decodeURIComponent(m[1]), m[2], dati);
+      if (m) esegui(req, decodeURIComponent(m[1]), m[2], dati);
       else if (appunti) eseguiAppunti(appunti[1], dati);
       return sendJson(res, 200, { ok: true, ...(sessione ? { csrf: sessione.csrf } : {}), ...stato(req) });
     } catch (err) {
+      if (err instanceof InManutenzioneError) return rispondiInManutenzione(res);
       if (err instanceof RifiutoGestione) return no(400, err.message);
       if (err instanceof TooManySessionsError || err instanceof TroppeProveError) return no(503, 'troppe sale aperte: chiudine una');
       throw err;

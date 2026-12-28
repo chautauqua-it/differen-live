@@ -460,6 +460,15 @@ export class SalaProvaRegistry {
     this.sessioni.get(presentationId)?.chiudi();
     this.sessioni.delete(presentationId);
   }
+
+  /** Ids of the rehearsals still usable: nobody closes them, their token expires. */
+  aperte(): string[] {
+    return [...this.sessioni].filter(([, s]) => s.isToken(s.token)).map(([id]) => id);
+  }
+
+  chiudiTutte(): void {
+    for (const id of [...this.sessioni.keys()]) this.delete(id);
+  }
 }
 
 export function generateProvaToken(): string {
