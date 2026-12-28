@@ -26,6 +26,7 @@ import { creaImpostazioni, type Impostazioni } from './impostazioni.ts';
 import { creaVersioniApi, type VersioniApi } from './versioniApi.ts';
 import { creaContinuaApi, creaContinuaPubblico, richiestaDaStessaOrigine, type ContinuaApi, type ContinuaPubblico, type LimitiContinua } from './continuaApi.ts';
 import { creaGestioneApi, type ArchivioLink, type GestioneApi } from './gestioneApi.ts';
+import { ArchivioAppunti } from './senzaSlide.ts';
 import type { ContinuaStore, GestoreDomandaGirata } from './continuaStore.ts';
 import { creaSeguito, type Seguito } from './seguitoApi.ts';
 import type { ConnettoreSeguito } from './seguitoEsporta.ts';
@@ -47,6 +48,7 @@ import {
 import { encodeQrSvg, QrTooLongError } from './qr.ts';
 import { creaSchermiApi } from './schermiApi.ts';
 import type { OpzioniSchermi } from './schermi.ts';
+import { creaLentiApi } from './lentiApi.ts';
 import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
 import { ascoltoAssets, creaAscoltoApi, type AscoltoApi } from './ascoltoApi.ts';
 import type { Trascrittore } from './trascrittore.ts';
@@ -400,14 +402,17 @@ export function createHttpServer(deps: HttpServerDeps): Server {
 
   const seguito = deps.seguitoStore && creaSeguito({ ...deps, store: deps.seguitoStore });
   const ascoltoApi = creaAscoltoApi(deps.trascrittore);
-  const gestioneApi = deps.archivioLink && creaGestioneApi({ ...deps, archivioLink: deps.archivioLink });
+  const archivioAppunti = deps.cartellaPresentazioni ? new ArchivioAppunti(deps.cartellaPresentazioni) : undefined;
+  const gestioneApi = deps.archivioLink && creaGestioneApi({ ...deps, archivioLink: deps.archivioLink, archivioAppunti });
 
   const schermi = creaSchermiApi(deps, deps.schermi, deps.schermi?.battitoMs);
+  const lenti = creaLentiApi(deps);
 
   return createServer((req, res) => {
     try {
       const url = indirizzo(req);
       if (url && schermi.gestisci(req, res, url)) return;
+      if (url && lenti.gestisci(req, res, url)) return;
       handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico, gestioneApi, seguito, ascoltoApi);
     } catch (err) {
       sendInternalError(res, err);

@@ -22,6 +22,27 @@
   </form>
   <div id="pannello" hidden>
     <p id="modelli"></p>
+    <section id="senza-slide-sezione" hidden>
+      <h2>Incontri senza slide</h2>
+      <p class="meta">Appunti personali al posto di una presentazione: lo schermo di sala non mostra mai gli appunti.</p>
+      <button type="button" id="senza-slide-nuovo" class="primario">Nuovo incontro senza slide</button>
+      <form id="senza-slide-form" hidden>
+        <input type="hidden" id="senza-slide-id">
+        <label for="senza-slide-titolo">Titolo</label>
+        <input id="senza-slide-titolo" type="text" required maxlength="150">
+        <label for="senza-slide-punti">Appunti, un punto per riga vuota</label>
+        <textarea id="senza-slide-punti" rows="8" required placeholder="Primo punto, anche su più righe.
+
+Secondo punto."></textarea>
+        <label for="senza-slide-sondaggi">Sondaggi preparati (facoltativo): una riga per sondaggio, «domanda | opzione, opzione»</label>
+        <textarea id="senza-slide-sondaggi" rows="3" placeholder="Continuiamo? | Sì, No, Non so"></textarea>
+        <label><input type="checkbox" id="senza-slide-domande"> Il pubblico può fare domande fin dall'avvio</label>
+        <div class="azioni">
+          <button type="submit" class="primario">Salva</button>
+          <button type="button" id="senza-slide-annulla">Annulla</button>
+        </div>
+      </form>
+    </section>
     <div id="presentazioni"></div>
   </div>
 </main>

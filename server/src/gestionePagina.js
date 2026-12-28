@@ -35,10 +35,16 @@
       });
     }, function () { throw new Error('Collegamento assente: riprova.'); });
   }
+  var ultimoStato = null;
   function bottone(testo, id, azione, corpo, conferma, classe) {
     var b = crea('button', testo, classe);
     b.type = 'button';
     b.addEventListener('click', function () {
+      if (azione === '__modifica') {
+        var def = (ultimoStato && ultimoStato.appunti || []).filter(function (a) { return a.id === id; })[0];
+        apriFormAppunti(def || { id: id, titolo: '', punti: [], sondaggi: [] });
+        return;
+      }
       if (conferma && !window.confirm(conferma)) return;
       esegui(b, id, azione, corpo);
     });
@@ -46,7 +52,8 @@
   }
   function esegui(b, id, azione, corpo) {
     b.disabled = true;
-    return chiama('POST', encodeURIComponent(id) + '/' + azione, corpo).then(function (d) {
+    var percorso = azione.indexOf('appunti/') === 0 ? azione : encodeURIComponent(id) + '/' + azione;
+    return chiama('POST', percorso, corpo).then(function (d) {
       if (azione === 'link') delete bozze[id];
       avvisa('');
       disegna(d);
@@ -74,9 +81,29 @@
   }
   function data(iso) { return new Date(iso).toLocaleDateString('it-IT', { dateStyle: 'medium' }); }
 
+  function apriFormAppunti(def) {
+    $('senza-slide-form').hidden = false;
+    $('senza-slide-id').value = def ? def.id : '';
+    $('senza-slide-titolo').value = def ? def.titolo : '';
+    $('senza-slide-punti').value = def ? def.punti.join('\n\n') : '';
+    $('senza-slide-sondaggi').value = def ? def.sondaggi.map(function (s) { return s.domanda + ' | ' + s.opzioni.join(', '); }).join('\n') : '';
+    $('senza-slide-domande').checked = !!(def && def.domandeAperteAllAvvio);
+    $('senza-slide-titolo').focus();
+  }
+  function chiudiFormAppunti() {
+    $('senza-slide-form').hidden = true;
+    $('senza-slide-form').reset();
+  }
+
   function scheda(p) {
     var s = crea('section');
-    s.appendChild(crea('h2', p.id));
+    s.appendChild(crea('h2', p.id + (p.senzaSlide ? ' (senza slide)' : '')));
+    if (p.senzaSlide) {
+      riga(s, [
+        bottone('Modifica appunti', p.id, '__modifica', null),
+        bottone('Elimina appunti', p.id, 'appunti/elimina', { id: p.id }, 'Eliminare questo incontro senza slide? Non si può annullare.', 'pericolo'),
+      ]);
+    }
     if (p.live) {
       s.appendChild(crea('p', p.live.relatore ? 'Sala aperta: chiunque abbia l’indirizzo vede la slide corrente.' : 'Sala aperta, ma la regia è scaduta: chiudila e riaprila.'));
       riga(s, [p.live.relatore && apri('Guida la presentazione', p.live.relatore), apri('Schermo', p.live.schermo), apri('Voto e domande', p.live.vota)]);
@@ -125,12 +152,44 @@
 
   function disegna(d) {
     mostra(true);
+    ultimoStato = d;
     $('modelli').textContent = '';
     if (d.modelli) $('modelli').appendChild(apri('Impostazioni dei modelli', d.modelli));
+    $('senza-slide-sezione').hidden = !d.appuntiDisponibile;
     var el = $('presentazioni');
     el.textContent = '';
     if (d.presentazioni.length === 0) el.appendChild(crea('p', 'Nessuna presentazione sul server.'));
     d.presentazioni.forEach(function (p) { el.appendChild(scheda(p)); });
+  }
+
+  function righeSondaggi(testo) {
+    return testo.split('\n').map(function (r) { return r.trim(); }).filter(Boolean).map(function (r) {
+      var parti = r.split('|');
+      return { domanda: (parti[0] || '').trim(), opzioni: (parti[1] || '').split(',').map(function (o) { return o.trim(); }).filter(Boolean) };
+    });
+  }
+  if ($('senza-slide-nuovo')) {
+    $('senza-slide-nuovo').addEventListener('click', function () { apriFormAppunti(null); });
+    $('senza-slide-annulla').addEventListener('click', chiudiFormAppunti);
+    $('senza-slide-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var id = $('senza-slide-id').value || undefined;
+      var corpo = {
+        id: id,
+        titolo: $('senza-slide-titolo').value,
+        punti: $('senza-slide-punti').value.split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean),
+        sondaggi: righeSondaggi($('senza-slide-sondaggi').value),
+        domandeAperteAllAvvio: $('senza-slide-domande').checked,
+      };
+      var b = ev.target.querySelector('button[type=submit]');
+      b.disabled = true;
+      chiama('POST', 'appunti/salva', corpo).then(function (d) {
+        b.disabled = false;
+        chiudiFormAppunti();
+        avvisa('');
+        disegna(d);
+      }, function (e) { b.disabled = false; avvisa(e.message, true); });
+    });
   }
 
   $('accesso').addEventListener('submit', function (ev) {

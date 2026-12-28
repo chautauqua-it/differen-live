@@ -43,6 +43,13 @@ Endpoint con token di regia (nel link, non autenticazione forte):
   (§3quinquies). Token solo nell'intestazione, mai nell'indirizzo.
 - `GET /live/<id>/slide-dal-vivo.md` — slide nate dal vivo, con le note.
 
+`GET /live/<id>/lenti`, `POST /live/<id>/lenti` (token di regia, stesso schema
+di `/live/<id>/schermi`) — crea, elenca, revoca i link della «vista lenti».
+`GET /lenti/<token>`, `/lenti/<token>/eventi` (SSE), `POST /lenti/<token>/comando`
+— pagina pubblica di sola lettura: nessuna autenticazione oltre il token stesso
+(come i link personali `/p/<link>`), nessun cookie. Il comando avanti/indietro
+esiste solo se il link è stato creato con quel permesso.
+
 Sala di prova (`/prova/<id>/...`): superficie **separata e indipendente** dal
 canale Live, con un token proprio (mai il token di regia del Live) generato
 alla creazione. Nessuna di queste rotte legge o scrive una `LiveSession`, e
@@ -74,6 +81,57 @@ Endpoint con chiave di amministrazione (header `X-Admin-Key`):
 - `/impostazioni/api/*` — modelli, chiavi, scelte e limiti. Dal browser la
   chiave si scambia con un cookie di sessione (`/impostazioni/api/accesso`).
   La pagina `/impostazioni/modelli` è raggiungibile da tutti ma vuota.
+
+## 1bis. «Senza slide» e «Vista lenti»
+
+- **Senza slide**: chi parla scrive appunti al posto di una presentazione
+  (`/gestione`, «Nuovo incontro senza slide»; `senzaSlide.ts`). Si riusa
+  l'intera macchina del canale Live, senza nessuna struttura dati nuova:
+  ogni punto degli appunti diventa una «slide» con **testo pubblico vuoto**
+  e l'appunto scritto come nota del relatore (`ParsedSlide.notes`). La
+  separazione è quindi quella già esistente fra testo pubblico e note, non
+  un controllo nuovo da rifare: lo schermo di sala azzera sempre `slide.text`
+  (`schermi.ts`), quindi non può mostrare un appunto per costruzione, non
+  per un controllo che si potrebbe dimenticare. La definizione (titolo,
+  punti, sondaggi preparati) si salva cifrata per nessun motivo particolare
+  (non sono segreti del server) ma con lo stesso file 0600 e scrittura
+  atomica degli altri archivi; si scrive anche un file Markdown Hype
+  equivalente nella `cartellaPresentazioni` (`<id>.hype.md`, con un commento
+  HTML per punto), così «avvia sala» riusa `avviaLive` senza nessuna
+  modifica a `live.ts`/`httpServer.ts`. Un appunto non può chiudere il
+  commento che lo contiene e iniettarne un altro: ogni `-->` nel testo è
+  neutralizzato prima di scrivere il file (`noteSicure`), con test dedicato.
+  Richiede `cartellaPresentazioni` configurata (stesso cancello di «Una
+  storia, molte versioni») e la chiave di amministrazione per creare,
+  modificare o eliminare un incontro.
+- **Vista lenti**: pagina di sola lettura per occhiali con display (o
+  qualunque browser), agganciata a una sala con un link opaco creato dalla
+  regia (`lenti.ts`/`lentiApi.ts`). Costruita campo per campo da
+  `vistaLentiDi`: **mai** l'HTML della slide, mai le domande, mai il token
+  di regia — solo titolo, le note della slide corrente (gli appunti, per
+  «senza slide»), il titolo della prossima slide e il tempo trascorso.
+  Funziona per qualunque presentazione (legge le note della slide corrente),
+  non solo per «senza slide».
+  - **Il link**: 256 bit casuali nel percorso (`/lenti/<token>`), come un
+    link personale (`/p/<link>`): nessun cookie, nessuna enumerazione
+    possibile, non c'è bisogno di un codice a sei lettere da indovinare
+    perché qui non lo si digita, lo si apre da un link/QR dato dalla regia.
+  - **Revoca**: immediata, dalla regia (`GET`/`POST /live/<id>/lenti`, solo
+    col token di regia nell'intestazione, mai nell'indirizzo); la SSE già
+    aperta riceve `{fine:true}` e si ferma entro il prossimo controllo.
+  - **Scadenza**: legata alla scadenza/revoca del token di regia della sala
+    (non ha una scadenza propria più lunga): chiusa la sala, ogni lente di
+    quella sala smette di rispondere.
+  - **Limiti anti-abuso**: `MAX_LENTI_PER_SALA` (8), `MAX_LENTI_TOTALI` (200)
+    in tutto il processo, limite di frequenza per IP su creazione/lettura/
+    comando (stesso schema di `schermi.ts`).
+  - **Avanti/indietro**: il comando `POST /lenti/<token>/comando` muove
+    davvero la sala (`session.next()/prev()`) solo se il link è stato creato
+    con quel permesso; altrimenti 403. Chi può farlo può far avanzare la
+    presentazione per tutti: va dato solo a chi parla (es. un collega che
+    segue dagli occhiali e cambia punto al posto suo), mai al pubblico.
+  - **Altri siti**: il comando richiede la stessa origine e un corpo JSON,
+    come gli altri comandi pubblici del canale Live.
 
 ## 2. Dati trattati (classificazione)
 

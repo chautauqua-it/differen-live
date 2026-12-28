@@ -15,6 +15,7 @@ import { TooManySessionsError } from './live.ts';
 import { TroppeProveError } from './salaProva.ts';
 import { NON_HTML_CSP, RateLimiter, clientIpFrom, readJsonBodyLimited, safeEqual } from './security.ts';
 import { revokeLink } from './service.ts';
+import { ArchivioAppunti, RifiutoAppunti } from './senzaSlide.ts';
 
 export interface LinkCreato {
   /** Id del destinatario, uno per link: così se ne revoca uno senza toccare gli altri. */
@@ -73,7 +74,7 @@ const risorsa = (nome: string): string => readFileSync(new URL(`./${nome}`, impo
 
 export type GestioneApi = (req: IncomingMessage, res: ServerResponse, percorso: string) => Promise<void>;
 
-export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioLink }): GestioneApi {
+export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioLink; archivioAppunti?: ArchivioAppunti }): GestioneApi {
   const pagina = risorsa('gestionePagina.html');
   const risorse: Record<string, { tipo: string; corpo: string }> = {
     'gestione.js': { tipo: 'text/javascript; charset=utf-8', corpo: risorsa('gestionePagina.js') },
@@ -109,6 +110,7 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
         const prova = deps.salaProvaRegistry?.get(id);
         return {
           id,
+          senzaSlide: deps.archivioAppunti?.eAppunti(id) === true,
           live: live ? { schermo: `${base}/live/${p}/schermo`, vota: `${base}/live/${p}/vota`, ...(regia ? { relatore: `${base}/live/${p}/relatore?token=${regia}` } : {}) } : null,
           prova: prova?.isToken(prova.token) ? `${base}/prova/${p}/relatore?token=${prova.token}` : null,
           versioni: deps.cartellaPresentazioni ? `${base}/versioni/${p}` : null,
@@ -121,6 +123,8 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
         };
       }),
       modelli: deps.modelli ? `${base}/impostazioni/modelli` : null,
+      appunti: deps.archivioAppunti?.elenco() ?? [],
+      appuntiDisponibile: deps.archivioAppunti !== undefined,
     };
   }
 
@@ -154,6 +158,21 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
       const l = deps.archivioLink.elenco().find((x) => x.presentationId === id && x.id === dati.link);
       if (!l) throw new RifiutoGestione('link sconosciuto o già scaduto');
       revokeLink(id, l.id, deps.store);
+    }
+  }
+
+  /** CRUD «senza slide»: solo se la cartella delle presentazioni è configurata (stesso cancello di «Una storia, molte versioni»). */
+  function eseguiAppunti(azione: string, dati: Record<string, unknown>): void {
+    if (!deps.archivioAppunti) throw new RifiutoGestione('questa installazione non ha una cartella di presentazioni configurata');
+    try {
+      if (azione === 'salva') deps.archivioAppunti.salva(dati, typeof dati.id === 'string' ? dati.id : undefined);
+      else if (azione === 'elimina' && typeof dati.id === 'string') {
+        if (!deps.archivioAppunti.elimina(dati.id)) throw new RifiutoGestione('questo incontro non esiste più');
+        deps.liveRegistry.delete(dati.id);
+      } else throw new RifiutoGestione('azione sconosciuta');
+    } catch (err) {
+      if (err instanceof RifiutoAppunti) throw new RifiutoGestione(err.message);
+      throw err;
     }
   }
 
@@ -214,9 +233,11 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
       return sendJson(res, 200, { ok: true });
     }
     const m = /^([^/]+)\/(avvia|chiudi|prova|link|revoca)$/.exec(azione);
-    if (metodo === 'POST' ? !m : azione !== 'stato') return no(404, 'non trovato');
+    const appunti = /^appunti\/(salva|elimina)$/.exec(azione);
+    if (metodo === 'POST' ? !m && !appunti : azione !== 'stato') return no(404, 'non trovato');
     try {
       if (m) esegui(decodeURIComponent(m[1]), m[2], dati);
+      else if (appunti) eseguiAppunti(appunti[1], dati);
       return sendJson(res, 200, { ok: true, ...(sessione ? { csrf: sessione.csrf } : {}), ...stato(req) });
     } catch (err) {
       if (err instanceof RifiutoGestione) return no(400, err.message);
