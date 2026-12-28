@@ -80,11 +80,12 @@
     if (p.live) {
       s.appendChild(crea('p', p.live.relatore ? 'Sala aperta: chiunque abbia l’indirizzo vede la slide corrente.' : 'Sala aperta, ma la regia è scaduta: chiudila e riaprila.'));
       riga(s, [p.live.relatore && apri('Guida la presentazione', p.live.relatore), apri('Schermo', p.live.schermo), apri('Voto e domande', p.live.vota)]);
-      riga(s, [bottone('Chiudi la sala', p.id, 'chiudi', {}, 'Chiudere la sala? Voti e domande di questa sessione si perdono.', 'pericolo')]);
+      riga(s, [bottone('Chiudi la sala', p.id, 'chiudi', {}, p.seguito ? 'Chiudere la sala? Domande senza risposta ed esiti dei sondaggi passano alla pagina Seguito.' : 'Chiudere la sala? Voti e domande di questa sessione si perdono.', 'pericolo')]);
     } else riga(s, [bottone('Apri la sala', p.id, 'avvia', {}, '', 'primario')]);
     riga(s, [
       p.prova ? apri('Sala di prova', p.prova) : bottone('Prepara la sala di prova', p.id, 'prova'),
       p.versioni && apri('Versioni', p.versioni),
+      p.seguito && apri('Seguito', p.seguito),
       p.continua && apri('Domande dopo l’incontro', p.continua),
     ]);
 

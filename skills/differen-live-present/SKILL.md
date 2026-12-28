@@ -44,3 +44,7 @@ Commands go to `POST /live/<id>/comando` with the `x-regia-token` header:
 
 Download the slides born live, close questions, and revoke the director token
 with `POST /live/<id>/revoca-regia`.
+
+Then close the room from `/seguito/<id>`: open questions and poll results join
+the promises and decisions marked live. Only the presenter approves them. Never
+approve, send or deliver anything on their behalf.

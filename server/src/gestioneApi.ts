@@ -113,6 +113,7 @@ export function creaGestioneApi(deps: HttpServerDeps & { archivioLink: ArchivioL
           prova: prova?.isToken(prova.token) ? `${base}/prova/${p}/relatore?token=${prova.token}` : null,
           versioni: deps.cartellaPresentazioni ? `${base}/versioni/${p}` : null,
           continua: deps.continuaStore ? `${base}/continua/${p}` : null,
+          seguito: deps.seguitoStore ? `${base}/seguito/${p}` : null,
           link: link.filter((l) => l.presentationId === id).map((l) => {
             const revocato = deps.store.isRevoked(id, l.id);
             return { id: l.id, nome: l.nome, creato: l.creato, scade: l.scade, revocato, ...(revocato ? {} : { url: `${base}/p/${firma(l)}` }) };

@@ -27,6 +27,9 @@ import { creaVersioniApi, type VersioniApi } from './versioniApi.ts';
 import { creaContinuaApi, creaContinuaPubblico, richiestaDaStessaOrigine, type ContinuaApi, type ContinuaPubblico, type LimitiContinua } from './continuaApi.ts';
 import { creaGestioneApi, type ArchivioLink, type GestioneApi } from './gestioneApi.ts';
 import type { ContinuaStore, GestoreDomandaGirata } from './continuaStore.ts';
+import { creaSeguito, type Seguito } from './seguitoApi.ts';
+import type { ConnettoreSeguito } from './seguitoEsporta.ts';
+import type { SeguitoStore } from './seguitoStore.ts';
 import { loadParsedPresentation, percorsoFileMarchio } from './presentationContent.ts';
 import { linguaDi } from '../../copione/src/versioni.ts';
 import { importHype } from '../../client/src/hype/hype.ts';
@@ -121,6 +124,12 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   /** Punto di aggancio per un connettore futuro (email, webhook…): vedi continuaStore.ts. */
   onDomandaGirata?: GestoreDomandaGirata;
   continuaLimiti?: LimitiContinua;
+  /** Se presente, abilita «dalla sala al progetto»: promesse e decisioni dal vivo e la pagina /seguito/*. */
+  seguitoStore?: SeguitoStore;
+  /** Modello per «seguito» quando manca il pannello Impostazioni › Modelli (come `domandaProvider`). */
+  seguitoProvider?: LlmProvider;
+  /** Dove consegnare le voci approvate, su richiesta di chi presenta: vedi SEGUITO.md. */
+  connettoreSeguito?: ConnettoreSeguito;
 }
 
 const VOTER_COOKIE = 'differen_live_voter';
@@ -380,11 +389,12 @@ export function createHttpServer(deps: HttpServerDeps): Server {
   const continuaApi = continuaDeps && creaContinuaApi(continuaDeps);
   const continuaPubblico = continuaDeps && creaContinuaPubblico(continuaDeps);
 
+  const seguito = deps.seguitoStore && creaSeguito({ ...deps, store: deps.seguitoStore });
   const gestioneApi = deps.archivioLink && creaGestioneApi({ ...deps, archivioLink: deps.archivioLink });
 
   return createServer((req, res) => {
     try {
-      handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico, gestioneApi);
+      handleRequest(req, res, deps, limiti, sseHeartbeatMs, impostazioni, versioniApi, continuaApi, continuaPubblico, gestioneApi, seguito);
     } catch (err) {
       sendInternalError(res, err);
     }
@@ -458,6 +468,7 @@ function handleRequest(
   continuaApi?: ContinuaApi,
   continuaPubblico?: ContinuaPubblico,
   gestioneApi?: GestioneApi,
+  seguito?: Seguito,
 ): void {
   let url: URL;
   try {
@@ -486,6 +497,12 @@ function handleRequest(
 
   if (continuaApi && /^\/continua(\/|$)/.test(url.pathname)) {
     continuaApi(req, res, url.pathname).catch((err) => sendInternalError(res, err));
+    return;
+  }
+
+  const segnaMatch = url.pathname.match(/^\/live\/([^/]+)\/seguito$/);
+  if (seguito && (segnaMatch || /^\/seguito(\/|$)/.test(url.pathname))) {
+    (segnaMatch ? seguito.dalVivo(req, res, decodeURIComponent(segnaMatch[1])) : seguito.pagina(req, res, url.pathname)).catch((err) => sendInternalError(res, err));
     return;
   }
 
@@ -704,7 +721,7 @@ function handleRequest(
         sendHtml(res, 403, renderPresenterErrorPage('Token di regia mancante, scaduto, revocato o non valido.'));
         return;
       }
-      sendHtml(res, 200, renderPresenterPage(presentationId, token));
+      sendHtml(res, 200, renderPresenterPage(presentationId, token, { seguito: seguito !== undefined }));
       return;
     }
 

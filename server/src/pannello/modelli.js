@@ -162,7 +162,7 @@
     select.value = scelto || '';
   }
 
-  var COMPITI = { scrittura: 'scrittura', verifica: 'verifica', 'dal-vivo': 'slide dal vivo', 'sala-prova': 'sala di prova', versioni: 'versioni (durata, pubblico, lingua)', 'dopo-incontro': 'la presentazione che continua da sola' };
+  var COMPITI = { scrittura: 'scrittura', verifica: 'verifica', 'dal-vivo': 'slide dal vivo', 'sala-prova': 'sala di prova', versioni: 'versioni (durata, pubblico, lingua)', 'dopo-incontro': 'la presentazione che continua da sola', seguito: 'email di riepilogo' };
 
   function disegnaScelte() {
     var comando = stato.collegamenti.some(function (c) { return c.id === 'comando'; });

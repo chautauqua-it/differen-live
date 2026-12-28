@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>differen live! — Seguito</title>
+<link rel="stylesheet" href="/seguito/assets/seguito.css">
+</head>
+<body>
+<a class="salta" href="#contenuto">Vai al contenuto</a>
+<header>
+  <p class="marca">differen live!</p>
+  <button type="button" id="esci" class="piano" hidden>Esci</button>
+</header>
+<main id="contenuto" tabindex="-1">
+  <h1>Seguito</h1>
+  <p id="avviso" role="status" aria-live="polite"></p>
+
+  <form id="accesso" hidden>
+    <p>Per vedere promesse, decisioni e domande serve la chiave di amministrazione del servizio.</p>
+    <label for="accesso-chiave">Chiave di amministrazione</label>
+    <input id="accesso-chiave" type="password" autocomplete="current-password" required>
+    <button type="submit" class="primario">Entra</button>
+  </form>
+
+  <div id="pannello" hidden>
+    <p class="intro"><strong id="titolo-presentazione"></strong>. Rivedi che cosa è rimasto dall’incontro: esce solo ciò che approvi.</p>
+    <div id="sala-aperta" class="sala-aperta" hidden>
+      <p>La sala è ancora aperta. Domande senza risposta ed esiti dei sondaggi arrivano qui quando la chiudi.</p>
+      <button type="button" id="chiudi-sala" class="primario">Chiudi la sala e raccogli</button>
+    </div>
+    <div class="riga" id="scelta-sessione" hidden><label for="sessione">Incontro</label><select id="sessione"></select></div>
+    <p id="vuoto" hidden>Ancora nulla. Dal vivo, nella vista del relatore, tocca «Promessa» o «Decisione».</p>
+
+    <div id="lavoro" hidden>
+      <section aria-labelledby="t-rivedere">
+        <h2 id="t-rivedere">Da rivedere</h2>
+        <p id="rivedere-vuoto" class="nota" hidden>Tutto rivisto.</p>
+        <ul id="elenco-da-rivedere" class="voci"></ul>
+      </section>
+      <section aria-labelledby="t-approvate">
+        <h2 id="t-approvate">Approvate</h2>
+        <p id="approvate-vuoto" class="nota" hidden>Nessuna, ancora.</p>
+        <ul id="elenco-approvata" class="voci"></ul>
+      </section>
+      <details id="scartate">
+        <summary id="t-scartate">Scartate</summary>
+        <ul id="elenco-scartata" class="voci"></ul>
+      </details>
+
+      <div id="barra-unisci" class="barra" hidden>
+        <span id="unisci-conto" role="status"></span>
+        <button type="button" id="unisci" class="primario">Unisci</button>
+        <button type="button" id="unisci-annulla">Annulla</button>
+      </div>
+
+      <section aria-labelledby="t-bozza">
+        <h2 id="t-bozza">Email di riepilogo</h2>
+        <p id="bozza-vuota" class="nota">La bozza compare quando approvi la prima voce.</p>
+        <div id="bozza-corpo" hidden>
+          <p class="nota">Costruita dalle voci approvate. Da qui non parte nessuna email: copia il testo o scaricalo.</p>
+          <p id="bozza-cambiata" class="attenzione" hidden>Le voci approvate sono cambiate dopo le tue modifiche al testo.
+            <button type="button" id="bozza-ricostruisci">Ricostruisci la bozza</button></p>
+          <label for="bozza" class="salta">Testo dell’email</label>
+          <textarea id="bozza" rows="16" spellcheck="true"></textarea>
+          <div class="azioni">
+            <button type="button" id="copia" class="primario">Copia</button>
+            <button type="button" id="scarica">Scarica .txt</button>
+            <button type="button" id="riscrivi" hidden>Rendi scorrevole con il modello</button>
+          </div>
+          <p id="modello-nota" class="nota"></p>
+          <div id="riscrittura" role="status"></div>
+        </div>
+      </section>
+
+      <section aria-labelledby="t-esporta">
+        <h2 id="t-esporta">Porta le voci altrove</h2>
+        <p id="esporta-vuoto" class="nota">Approva almeno una voce.</p>
+        <div id="esporta-corpo" class="azioni" hidden>
+          <a class="bottone" id="esporta-csv" download>CSV</a>
+          <a class="bottone" id="esporta-md" download>Markdown</a>
+          <a class="bottone" id="esporta-json" download>JSON</a>
+          <button type="button" id="consegna" hidden></button>
+        </div>
+      </section>
+    </div>
+
+    <section aria-labelledby="t-dati">
+      <h2 id="t-dati">Conservazione</h2>
+      <p class="nota">Oltre questo termine tutto si cancella dal server. I file già scaricati o consegnati restano dove sono.</p>
+      <div class="riga"><label for="giorni">Giorni dall’incontro</label><input type="number" id="giorni" min="1" max="3650" step="1"></div>
+      <div class="azioni">
+        <button type="button" id="giorni-salva">Salva</button>
+        <button type="button" id="elimina-sessione" class="pericolo" hidden>Elimina questo incontro</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script type="application/json" id="config">{"presentationId": __PRESENTATION_ID__}</script>
+<script src="/seguito/assets/seguito.js"></script>
+</body>
+</html>

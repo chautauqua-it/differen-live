@@ -27,6 +27,8 @@ import { createHttpServer } from '../server/src/httpServer.ts';
 import { gestoreDaAmbiente } from '../copione/src/modelli/gestore.ts';
 import { ArchivioLink } from '../server/src/gestioneApi.ts';
 import { ContinuaStore } from '../server/src/continuaStore.ts';
+import { SeguitoStore } from '../server/src/seguitoStore.ts';
+import { ConnettoreFile } from '../server/src/seguitoEsporta.ts';
 import { improntaOriginale } from '../copione/src/versioni.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -108,6 +110,8 @@ const server = createHttpServer({
   cartellaPresentazioni,
   continuaStore,
   archivioLink: new ArchivioLink(join(dir, 'link.json')),
+  seguitoStore: new SeguitoStore(dir),
+  connettoreSeguito: new ConnettoreFile(join(dir, 'consegne')),
 });
 
 server.listen(port, host, () => {
@@ -127,6 +131,7 @@ server.listen(port, host, () => {
   console.log(`  Sala di prova:     ${base}/prova/${presentationId}/relatore?token=${provaToken}`);
   console.log(`  Versioni:          ${base}/versioni/${presentationId}   (chiave: ${adminKey})`);
   console.log(`  Continua da sola:  ${base}/continua/${presentationId}   (chiave: ${adminKey})`);
+  console.log(`  Seguito:           ${base}/seguito/${presentationId}   (chiave: ${adminKey})`);
   console.log(`  Modelli:           ${base}/impostazioni/modelli   (chiave: ${adminKey})`);
   console.log('');
   console.log('Ctrl+C per fermare. Dati temporanei in:', dir);

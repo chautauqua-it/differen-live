@@ -1,0 +1,19 @@
+.dl-segnata { display: flex; align-items: center; gap: 0.5rem; background: var(--panel); border-left: 4px solid var(--ok); border-radius: 0.6rem; padding: 0.5rem 0.8rem; }
+.dl-segnata[data-errore] { border-color: var(--danger); }
+.dl-segnata span { flex: 1; line-height: 1.3; }
+.dl-segnata .dl-azione { flex: 0 0 auto; padding: 0.5rem 0.9rem; }
+.dl-seguito-riga .dl-poll-toggle { padding: 0.9rem 0.3rem; }
+.dl-segnate-campi { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.dl-segnate-campi input { flex: 1 1 9rem; min-height: 2.9rem; padding: 0.6rem; font: inherit; font-size: 1rem; border-radius: 0.5rem; border: 1px solid var(--accent-dark); background: var(--bg); color: var(--fg); }
+.dl-segnate-campi input[data-campo='testo'] { flex-basis: 100%; }
+.dl-segnate-campi label { flex: 1 1 9rem; color: var(--muted); font-size: 0.85rem; }
+.dl-segnate-campi label input { width: 100%; margin-top: 0.2rem; }
+/* Con «Rispondo dopo» le azioni di una domanda sono quattro: su due righe, senza spezzare le parole. */
+#dl-domande-elenco .dl-azioni { flex-wrap: wrap; }
+#dl-domande-elenco .dl-azione { flex: 1 1 40%; }
+/* Una riga in più nella vista: su telefoni bassi i pulsanti restano toccabili e le note scorrono. */
+.dl-notes { min-height: 5rem; }
+@media (max-height: 740px) and (max-width: 899px) {
+  .dl-nav-btn { padding: 0.8rem 0; }
+  .dl-poll-toggle { padding: 0.65rem 0.3rem; font-size: 0.95rem; }
+}

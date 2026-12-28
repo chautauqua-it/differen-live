@@ -4,6 +4,8 @@ export * from './accessLog.ts';
 export * from './presentationContent.ts';
 export * from './pdf.ts';
 export * from './domande.ts';
+export * from './seguitoStore.ts';
+export * from './seguitoEsporta.ts';
 export * from './live.ts';
 export * from './service.ts';
 export * from './httpServer.ts';

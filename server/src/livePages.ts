@@ -14,6 +14,7 @@
 // `palco.css`), uguale per le tre pagine. `escapeHtml` si riusa prendendone il
 // sorgente con `.toString()`: niente copie a mano, niente bundler.
 
+import { SEGUITO_RELATORE_CORPO, SEGUITO_RELATORE_SCRIPT, SEGUITO_RELATORE_TESTA, seguitoLiveAssets } from './seguitoRelatore.ts';
 import { readFileSync } from 'node:fs';
 
 import { escapeHtml } from '../../client/src/renderer/render.ts';
@@ -426,6 +427,7 @@ export function getRelatoreJs(): string {
     return '<div class="dl-scheda"><p>' + escapeHtml(d.testo) + '</p><div class="dl-meta">' + meta.join(' · ') + '</div><div class="dl-azioni">' +
       (d.approvata ? '' : bottone('domanda-approva', d.id, 'Approva', true)) +
       bottone('slide-prepara', d.id, 'Prepara slide', d.approvata, inCorso || !domande.preparazioneDisponibile) +
+      (cfg.seguito ? bottone('seguito-prometti', d.id, 'Rispondo dopo') : '') +
       bottone('domanda-scarta', d.id, 'Scarta') + '</div></div>';
   }
 
@@ -670,8 +672,8 @@ export function renderPresenterErrorPage(message: string): string {
 `;
 }
 
-export function renderPresenterPage(presentationId: string, regiaToken: string): string {
-  const config = embedJson({ presentationId, regiaToken });
+export function renderPresenterPage(presentationId: string, regiaToken: string, opzioni: { seguito?: boolean } = {}): string {
+  const config = embedJson({ presentationId, regiaToken, ...(opzioni.seguito ? { seguito: true } : {}) });
   return `<!DOCTYPE html>
 <html lang="it">
 <head>
@@ -680,7 +682,7 @@ export function renderPresenterPage(presentationId: string, regiaToken: string):
 <title>differen live! — relatore</title>
 <link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/relatore.css">
-</head>
+${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}</head>
 <body>
 <div class="dl-top-row">
   <div class="dl-mini-slide" id="dl-current"><div class="dl-mini-label" id="dl-current-label">In corso</div><div class="dl-mini-palco" id="dl-current-palco"></div></div>
@@ -707,7 +709,7 @@ export function renderPresenterPage(presentationId: string, regiaToken: string):
   <button class="dl-poll-toggle" id="dl-poll-toggle">Sondaggio</button>
   <button class="dl-poll-toggle" id="dl-tempo-toggle">⏱ Tempo residuo</button>
 </div>
-<div class="dl-domande-panel" id="dl-tempo-panel" hidden>
+${opzioni.seguito ? SEGUITO_RELATORE_CORPO : ''}<div class="dl-domande-panel" id="dl-tempo-panel" hidden>
   <div class="dl-domande-head"><h1>Quanti minuti restano?</h1><button class="dl-azione" id="dl-tempo-chiudi">Torna alle note</button></div>
   <div class="dl-avviso" id="dl-tempo-messaggio" role="status"></div>
   <form class="dl-nuova" id="dl-tempo-form">
@@ -741,7 +743,7 @@ export function renderPresenterPage(presentationId: string, regiaToken: string):
 <script type="application/json" id="dl-config">${config}</script>
 <script src="/live/assets/palco.js"></script>
 <script src="/live/assets/relatore.js"></script>
-</body>
+${opzioni.seguito ? SEGUITO_RELATORE_SCRIPT : ''}</body>
 </html>
 `;
 }
@@ -1160,5 +1162,6 @@ export function liveAssets(): Record<string, LiveAsset> {
     'relatore.js': { contentType: 'text/javascript; charset=utf-8', body: getRelatoreJs() },
     'vota.css': { contentType: 'text/css; charset=utf-8', body: getVotaCss() },
     'vota.js': { contentType: 'text/javascript; charset=utf-8', body: getVotaJs() },
+    ...seguitoLiveAssets(),
   };
 }

@@ -199,6 +199,30 @@ comunque contenuto non destinato ai log).
   girata a una persona, non collegato a nulla per default (nessun invio
   esterno, email o webhook, in questo passo).
 
+## 3quinquies. «Dalla sala al progetto»
+
+- **Chi scrive e chi legge**: dal vivo, `/live/<id>/seguito` con il token di
+  regia, solo nell'intestazione; dopo, `/seguito/*` con la chiave di
+  amministrazione, sessione, CSRF, stessa origine e limiti come le altre
+  pagine. Chi ha solo il token non apre la pagina.
+- **Il pubblico non vede nulla**: ciò che si segna vive solo in
+  `SeguitoStore`. Non entra negli eventi della sala, nel materiale delle
+  risposte automatiche o nei link personali.
+- **Esce solo ciò che è approvato**: email, esportazioni e connettore passano
+  tutti da `documentoSeguito`. Si approva la versione letta: se la voce è
+  cambiata nel frattempo, il server rifiuta (409). Una modifica torna da
+  approvare.
+- **Dati minimi**: domande senza autore, sondaggi solo come totali. Le domande
+  scartate non si salvano. File 0600, 90 giorni predefiniti, cancellazione
+  vera. Nei registri solo codici di errore.
+- **Testo del pubblico**: mai come HTML; nel CSV le formule diventano testo, nel
+  Markdown link e formattazione sono neutralizzati.
+- **Modello**: riceve solo il testo approvato di promesse e decisioni, che può
+  contenere una domanda del pubblico («Rispondo dopo»). Non decide nulla:
+  `controllaRiscrittura` accetta una frase solo se ha le stesse parole, nello
+  stesso ordine, con in più articoli, «di/a/vi» e l'infinito portato alla prima
+  persona. Responsabili, scadenze, saluti e sondaggi li scrive il codice.
+
 ## 4. Rischi e mitigazioni
 
 ### Controllo degli accessi (Broken Access Control)
@@ -493,6 +517,11 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
     servizio: non ci sono ancora utenti, organizzazioni o scelte personali.
 14. Le tre API sono provate con server finti, non ancora con fornitori veri.
 
+17. «Seguito»: domande e sondaggi si salvano alla chiusura della sala. Se il
+    servizio si ferma prima si perdono; promesse e decisioni no. Nessuna
+    revisione di sicurezza indipendente e nessuna prova con un modello vero.
+    Ciò che la persona scrive a mano nella bozza non viene controllato.
+
 ## 7. Riferimenti
 
 - `copione/src/modelli/` — indirizzi ammessi, API, cifratura, scelte e limiti.
@@ -500,6 +529,7 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 
 - `copione/src/domandaSlide.ts`, `server/src/domande.ts` — domande e slide dal vivo.
 - `copione/src/salaProva.ts`, `server/src/salaProva.ts`, `server/src/provaPages.ts` — sala di prova.
+- `copione/src/seguito.ts`, `server/src/seguito*.ts` — «dalla sala al progetto».
 - `copione/src/continua.ts`, `server/src/continuaStore.ts`, `server/src/continuaApi.ts` — «la presentazione che continua da sola».
 
 - `server/src/security.ts` — primitive (segreti, rate limit, corpo limitato, intestazioni).

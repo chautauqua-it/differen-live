@@ -686,13 +686,26 @@ export class LiveSession extends EventEmitter {
 
 export class TooManySessionsError extends Error {}
 
+/** Chi segue l'apertura e la chiusura delle sale (vedi seguitoApi.ts). `chiusa` arriva una volta sola per sessione. */
+export interface OsservatoreSale {
+  aperta(session: LiveSession): void;
+  chiusa(session: LiveSession): void;
+}
+
 /** Sessioni Live attive, una per presentazione. */
 export class LiveRegistry {
+  private osservatore?: OsservatoreSale;
   private readonly sessions = new Map<string, LiveSession>();
   private readonly maxSessions: number;
 
   constructor(maxSessions: number = MAX_SESSIONS) {
     this.maxSessions = maxSessions;
+  }
+
+  /** Vale anche per le sale già aperte. */
+  osserva(osservatore: OsservatoreSale): void {
+    this.osservatore = osservatore;
+    for (const s of this.sessions.values()) osservatore.aperta(s);
   }
 
   /** Rifiuta nuove sessioni oltre il limite (anti-abuso); ricreare una sessione ESISTENTE resta sempre permesso. */
@@ -701,8 +714,9 @@ export class LiveRegistry {
       throw new TooManySessionsError(`limite di ${this.maxSessions} sessioni Live attive raggiunto`);
     }
     const session = new LiveSession(params);
-    this.sessions.get(params.presentationId)?.chiudi();
+    this.delete(params.presentationId);
     this.sessions.set(params.presentationId, session);
+    this.osservatore?.aperta(session);
     return session;
   }
 
@@ -711,8 +725,11 @@ export class LiveRegistry {
   }
 
   delete(presentationId: string): void {
-    this.sessions.get(presentationId)?.chiudi();
+    const session = this.sessions.get(presentationId);
+    if (!session) return;
+    session.chiudi();
     this.sessions.delete(presentationId);
+    this.osservatore?.chiusa(session);
   }
 }
 

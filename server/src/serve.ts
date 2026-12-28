@@ -13,6 +13,8 @@ import { AccessLog } from './accessLog.ts';
 import { FilePresentationSource } from './presentationContent.ts';
 import { ContinuaStore } from './continuaStore.ts';
 import { ArchivioLink } from './gestioneApi.ts';
+import { ConnettoreFile } from './seguitoEsporta.ts';
+import { SeguitoStore } from './seguitoStore.ts';
 import { LiveRegistry } from './live.ts';
 import { SalaProvaRegistry } from './salaProva.ts';
 import { createHttpServer, type HttpServerDeps } from './httpServer.ts';
@@ -65,7 +67,12 @@ export function buildDeps(env: NodeJS.ProcessEnv = process.env): HttpServerDeps 
   } catch (err) {
     throw err instanceof ModelloError ? new ConfigError(err.message) : err;
   }
-  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir, archivioLink: new ArchivioLink(`${config.dataDir}/link.json`), continuaStore: new ContinuaStore(config.dataDir), continuaProvider: domandaProvider };
+  return { secret, adminKey, store, log, presentations, liveRegistry, salaProvaRegistry, domandaProvider, modelli, cartellaPresentazioni: config.presentationsDir, archivioLink: new ArchivioLink(`${config.dataDir}/link.json`), continuaStore: new ContinuaStore(config.dataDir), continuaProvider: domandaProvider,
+    seguitoStore: new SeguitoStore(config.dataDir),
+    seguitoProvider: domandaProvider,
+    // Senza una cartella dichiarata, nella pagina resta solo lo scaricamento.
+    connettoreSeguito: env.DIFFEREN_LIVE_SEGUITO_DIR ? new ConnettoreFile(env.DIFFEREN_LIVE_SEGUITO_DIR) : undefined,
+  };
 }
 
 export interface StartedServer {
