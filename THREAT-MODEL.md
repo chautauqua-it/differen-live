@@ -223,8 +223,9 @@ comunque contenuto non destinato ai log).
 - **Dati minimi**: domande senza autore, sondaggi solo come totali. Le domande
   scartate non si salvano. File 0600, 90 giorni predefiniti, cancellazione
   vera. Nei registri solo codici di errore.
-- **Testo del pubblico**: mai come HTML; nel CSV le formule diventano testo, nel
-  Markdown link e formattazione sono neutralizzati.
+- **Testo del pubblico**: mai come HTML; nel CSV le formule diventano testo,
+  anche a metà cella dopo «;», «,» o tabulazione (Excel in italiano divide sul
+  punto e virgola); nel Markdown link e formattazione sono neutralizzati.
 - **Modello**: riceve solo il testo approvato di promesse e decisioni, che può
   contenere una domanda del pubblico («Rispondo dopo»). Non decide nulla:
   `controllaRiscrittura` accetta una frase solo se ha le stesse parole, nello

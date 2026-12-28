@@ -461,3 +461,11 @@ test('connettore d’esempio: un file 0600 per sessione, sostituito a ogni conse
   assert.equal(statSync(join(dir, 's1.json')).mode & 0o777, 0o600);
   assert.equal(JSON.parse(readFileSync(join(dir, 's1.json'), 'utf8')).voci[0].testo, 'Seconda');
 });
+
+test('CSV: aperto con il punto e virgola, come fa Excel in italiano, il testo del pubblico non diventa una formula', () => {
+  const testo = "Ciao;=cmd|'/c calc'!A1; +1;\t@SOMMA(A1), -2";
+  const csv = inCsv(prova([nuovaVoce('domanda', { testo, stato: 'approvata' })]));
+  for (const separatore of [';', '\t', ',']) {
+    for (const cella of csv.split(separatore)) assert.doesNotMatch(cella, /^[\s"]*[=+\-@]/, `${JSON.stringify(separatore)}: ${cella}`);
+  }
+});

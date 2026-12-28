@@ -81,9 +81,13 @@ export function inMarkdown(d: DocumentoSeguito): string {
   return `${righe.join('\n')}\n`;
 }
 
-/** Un foglio di calcolo esegue le celle che iniziano così, anche dopo degli spazi: l'apostrofo le rende testo. */
+/**
+ * Un foglio di calcolo esegue le celle che iniziano così, anche dopo degli spazi: l'apostrofo le rende testo.
+ * Vale anche dentro il testo dopo «;», «,» o tabulazione: Excel in italiano divide sul punto e virgola, e lì
+ * comincerebbe una cella nuova.
+ */
 function cella(v: string | number): string {
-  const t = String(v);
+  const t = String(v).replace(/([;,\t]\s*)(?=[=+\-@＝＋－＠])/g, "$1'");
   return `"${(/^[\s]*[=+\-@＝＋－＠]/.test(t) || /^[\t\r\n]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
 }
 
