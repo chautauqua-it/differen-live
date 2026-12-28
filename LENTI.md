@@ -60,7 +60,7 @@ Each event is one `data:` line with a JSON object. Read `fase`:
 | 403 | arrows not allowed, or request from another site |
 | 404 | `comando` before the approval |
 | 429 | too many requests: wait 10 seconds |
-| 503 | too many devices waiting or connected: try again later |
+| 503 | too many devices waiting or connected, or the service is being updated: try again later |
 
 ## Versions
 

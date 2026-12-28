@@ -654,6 +654,28 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
   in HTTP. Metadati cloud, indirizzi speciali e HTTP verso Internet no.
 - **Server lenti o risposte enormi.** Tempo massimo totale, 2 MB, annullamento.
 
+### Manutenzione durante un aggiornamento
+- **Superficie**: `/gestione/api/manutenzione` (stato, entra, esci),
+  l'intestazione `x-prova-manutenzione`, il file indicato da
+  `DIFFEREN_LIVE_MANUTENZIONE_FILE`.
+- **Rischio**: chi non amministra chiude il servizio a tutti, oppure un
+  aggiornamento interrompe una sala.
+- **Mitigazione**: serve la chiave di amministrazione (la sessione del browser
+  non basta) e una richiesta diretta: connessione da loopback, `Host` locale e
+  nessuna intestazione da proxy. Dietro il vhost d'esempio il comando risponde
+  404. Un proxy diverso, che non aggiunge quelle intestazioni e riscrive `Host`,
+  non si distingue da un programma locale: lì resta la sola chiave.
+  Si entra solo se non c'è nessuna sala, e il controllo sta nello stesso passo
+  che la aprirebbe: una richiesta lenta a cavallo riceve 503.
+- **Lasciapassare**: casuale, nuovo a ogni manutenzione, dato solo a chi la
+  accende. Permette di aprire una sala di prova anche passando da nginx. Quella
+  sala, finché dura, è visibile a chi ne conosce l'indirizzo, come ogni sala; si
+  chiude all'uscita.
+- **Non resta chiuso per sempre**: 15 minuti, contati dal file per chi riparte.
+  Chi può scrivere quel file può solo tenere chiuso il servizio, non aprirlo.
+- **Resta fuori**: una risposta di un modello ancora in preparazione dopo che
+  il browser si è scollegato non risulta fra le richieste in corso.
+
 ## 5. Verifiche fatte prima di questo passo
 
 - Compatibilità Node 22.23.2: suite completa
@@ -762,4 +784,5 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 - `server/src/httpServer.ts` — gate di amministrazione, CSP, try/catch, revoca-regia.
 - `server/src/serve.ts` — entrypoint di produzione, ascolto 127.0.0.1.
 - `server/src/trascrittore.ts`, `trascrittoreRemoto.ts` — motore locale e servizio remoto.
+- `server/src/manutenzione.ts` — ingresso chiuso durante un aggiornamento.
 - `deploy/` — unità systemd, vhost nginx, env di esempio, demo pubblica.

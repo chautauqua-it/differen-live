@@ -131,6 +131,21 @@ Pair at least one screen, press "Demo" in the presenter view, choose what to sho
 - Tab audio is optional and off at first. A screen that nobody has clicked may stay silent: the presenter view tells you.
 - Tested with real video between separate current Chrome instances on one computer. Not yet tried on real TVs, on Firefox or Safari, through a TURN server, or across networks.
 
+## Updating a running service
+
+Rooms live in memory: stopping the service ends them. Maintenance mode makes sure there are none, and that none opens until you are done. On the server itself, with the admin key:
+
+```bash
+# Closes the door only if no room or rehearsal is open; otherwise 409 with their names.
+curl -s -X POST -H "x-admin-key: $KEY" -H 'content-type: application/json' \
+  -d '{"azione":"entra"}' http://127.0.0.1:4173/gestione/api/manutenzione
+```
+
+- While it is on, opening rooms and pairing screens or glasses answers 503, and `/gestione` says "Aggiornamento in corso, riprova tra poco". `GET` on the same address returns `sale` (open rooms) and `inCorso` (requests still being answered): stop the service when `inCorso` is 0.
+- To start the new version with the door closed, `touch /run/differen-live-manutenzione` before starting it (`DIFFEREN_LIVE_MANUTENZIONE_FILE` in the systemd unit). Then `entra` again: the answer contains `prova`, a pass. Requests carrying it in `x-prova-manutenzione` can open a room to try the new version; nobody else can.
+- When the checks are done, remove the file and send `{"azione":"esci"}`. Trial rooms close there. If the checks fail, go back to the old version: no real room was ever opened on the new one.
+- It ends by itself after 15 minutes, counted from the file for a service that restarts: an interrupted update cannot leave the service closed for good. Repeat `entra` to renew it.
+
 ## Format
 
 Everything we add to a Hype file lives in comments that Hype ignores, next to a static alternative it shows: see [FORMATO.md](FORMATO.md). Check a deck with:
