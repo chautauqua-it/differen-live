@@ -9,7 +9,7 @@
 // Ciò che arriva allo schermo si costruisce qui campo per campo: note, token,
 // domande e slide successive non hanno modo di entrarci.
 
-import type { MessaggioMano, StatoMano } from './mano.ts';
+import { SENZA_MANO, type MessaggioMano, type StatoMano } from './mano.ts';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
@@ -159,7 +159,7 @@ export class Schermo extends EventEmitter {
   }
 
   rev(): string {
-    return this.segueLaMano() ? this.sala!.session.mano.rev() : '-';
+    return this.segueLaMano() ? this.sala!.session.mano.rev() : SENZA_MANO;
   }
 
   statoMano(): StatoMano {

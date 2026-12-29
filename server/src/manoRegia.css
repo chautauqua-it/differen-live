@@ -1,8 +1,8 @@
 /* Strumenti di chi presenta. Sul telefono la slide si apre a tutto schermo finché si tiene uno strumento. */
 .mn-barra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
 .mn-strumento {
-  display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.6rem; padding: 0.3rem;
-  font-size: 0.85rem; border-radius: 0.5rem; border: 1px solid var(--accent-dark); background: transparent; color: var(--fg);
+  display: flex; align-items: center; justify-content: center; gap: 0.35rem; min-height: 2.6rem; padding: 0.3rem;
+  font-size: 0.8rem; white-space: nowrap; border-radius: 0.5rem; border: 1px solid var(--accent-dark); background: transparent; color: var(--fg);
 }
 .mn-strumento svg { width: 1.15rem; height: 1.15rem; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mn-strumento[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--su-accent); }

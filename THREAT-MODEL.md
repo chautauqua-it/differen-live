@@ -406,6 +406,27 @@ comunque contenuto non destinato ai log).
   sala ostile può leggerlo, registrare ciò che riceve, e far mandare al browser
   della regia piccoli pacchetti di prova verso indirizzi scelti da lui.
 
+## 3octies. La mano di chi presenta
+
+Laser, faro, lente, inchiostro e sipario (`server/src/mano.ts`).
+
+- `POST /live/<id>/mano` e `GET /live/<id>/mazzo` chiedono il token di regia,
+  come i comandi, e smettono con la sua revoca o scadenza. `mazzo` dà tutte le
+  slide, anche quelle non ancora mostrate, mai le note.
+- Verso la sala viaggiano solo numeri interi dentro il foglio, un identificativo
+  `[\w-]{1,24}` e nomi da un elenco chiuso. Il browser li scrive con
+  `setAttribute`, mai come HTML.
+- Limiti: 500 messaggi in 10 secondi per indirizzo, separati dai comandi; 200
+  tratti e 12.000 coordinate per slide, 120.000 per sala, 1.200 per messaggio.
+  L'inchiostro sta solo in memoria e finisce con la sala.
+- La punta non passa dallo stato e può perdersi; inchiostro e sipario hanno una
+  revisione, e chi ne salta una riceve tutto da capo. Chi legge piano non fa
+  crescere la memoria. I telefoni del pubblico non ricevono la punta.
+- Chiunque sia collegato al flusso pubblico può chiedere anche la punta
+  (`?punta=1`): è ciò che si vede già in sala.
+- Quando uno schermo abbinato mostra altro (una slide scelta, un'immagine, la
+  Demo) non riceve né segni né sipario.
+
 ## 4. Rischi e mitigazioni
 
 ### Controllo degli accessi (Broken Access Control)
@@ -792,6 +813,7 @@ Gli indirizzi dei modelli li scrive l'amministratore, e il server li chiama.
 - `copione/src/seguito.ts`, `server/src/seguito*.ts` — «dalla sala al progetto».
 - `copione/src/continua.ts`, `server/src/continuaStore.ts`, `server/src/continuaApi.ts` — «la presentazione che continua da sola».
 
+- `server/src/mano.ts`, `manoRegia.js`, `client/src/viewer/mano.js` — laser, inchiostro, sipario, griglia e comandi.
 - `server/src/schermi.ts`, `schermiApi.ts`, `schermiPagine.ts` — schermi abbinati con un codice.
 - `server/src/specchio.ts`, `specchioApi.ts`, `ice.ts` — la «Demo»; protocollo in `SPECCHIO.md`.
 - `server/src/security.ts` — primitive (segreti, rate limit, corpo limitato, intestazioni).

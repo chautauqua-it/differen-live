@@ -526,7 +526,7 @@ export class LiveSession extends EventEmitter {
     if (this.senza) return undefined;
     return {
       aspetto: this.aspetto,
-      slides: this.slides.map((s, i) => ({ ...this.slideView(i), viste: this.viste.has(s), ...(s.chiusa ? { saltata: true as const } : {}) })),
+      slides: this.slides.map((s, i) => ({ ...this.slideView(i), ...(s.vista.tela ? { tela: this.telaPubblica(i) } : {}), viste: this.viste.has(s), ...(s.chiusa ? { saltata: true as const } : {}) })),
     };
   }
 

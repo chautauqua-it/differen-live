@@ -49,6 +49,9 @@ export type MessaggioMano =
   /** `prima` e `rev`: vale solo per chi era fermo alla revisione precedente. */
   | { tratto: Tratto & { da: number }; prima: string; rev: string };
 
+/** `rev` di chi per ora non mostra la mano. */
+export const SENZA_MANO = '-';
+
 /** Ciò che un flusso SSE deve sapere per seguire la mano. `rev` cambia ogni volta che cambia `stato`. */
 export interface FonteMano {
   on(evento: 'mano', cb: (m?: MessaggioMano) => void): unknown;

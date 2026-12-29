@@ -50,7 +50,7 @@ import { creaSchermiApi } from './schermiApi.ts';
 import type { ConfigIce } from './ice.ts';
 import type { OpzioniSchermi } from './schermi.ts';
 import { creaLentiApi } from './lentiApi.ts';
-import type { FonteMano, MessaggioMano } from './mano.ts';
+import { SENZA_MANO, type FonteMano, type MessaggioMano } from './mano.ts';
 import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
 import { InManutenzioneError, Manutenzione, creaManutenzioneApi, rispondiInManutenzione } from './manutenzione.ts';
 import { ascoltoAssets, creaAscoltoApi, type AscoltoApi } from './ascoltoApi.ts';
@@ -308,7 +308,7 @@ export function startSse(
     safeWrite(`data: ${options.prepara ? JSON.stringify(options.prepara(stato)) : dati}\n\n`);
   };
   // Sempre dopo la slide a cui si riferisce. Chi ha saltato una revisione, o è appena arrivato, riceve tutto.
-  let revMano = '';
+  let revMano = SENZA_MANO;
   let manoInSospeso = false;
   const scriviMano = (m?: MessaggioMano) => {
     if (!options.mano || closed || (options.isStillAuthorized && !options.isStillAuthorized())) return;

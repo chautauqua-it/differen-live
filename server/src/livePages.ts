@@ -180,7 +180,7 @@ export function getScreenJs(): string {
   return `(function () {
   ${SHARED_ESCAPE_HTML_JS}
   ${readConfigJs()}
-  var eventsPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/eventi?punta=1';
+  var eventsPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/eventi';
   var qrPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/qr-voto.svg';
 
   var statusDotEl = document.getElementById('dl-status-dot');
@@ -239,7 +239,7 @@ export function getScreenJs(): string {
     resultsEl.innerHTML = rows;
     DifferenPalco.misure(resultsEl);
   }
-  ${sseConnectSnippet('eventsPath', 'onEvent')}
+  ${sseConnectSnippet("eventsPath + '?punta=1'", 'onEvent')}
 })();
 `;
 }

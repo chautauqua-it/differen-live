@@ -3,7 +3,7 @@
 .dl-mano { z-index: 3; overflow: hidden; }
 .dl-mano svg { width: 1920px; height: 1080px; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .dl-penna { stroke: var(--red, #e5484d); stroke-width: 8; }
-.dl-evidenziatore { stroke: var(--yellow, #ffd43b); stroke-width: 40; opacity: 0.38; }
+.dl-evidenziatore { stroke: #ffd60a; stroke-width: 40; opacity: 0.45; }
 .dl-laser path { stroke: #ff2d3d; }
 .dl-laser path:nth-child(1) { stroke-width: 9; opacity: 0.25; }
 .dl-laser path:nth-child(2) { stroke-width: 14; opacity: 0.45; }

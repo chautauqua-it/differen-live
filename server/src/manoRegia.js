@@ -213,6 +213,8 @@
     });
   }
 
+  function nomeDi(s) { return s.title || (s.text || '').replace(/[>#*_`|]/g, ' ').trim().slice(0, 60) || 'Senza titolo'; }
+
   // --- Griglia --------------------------------------------------------------
   var griglia = el('mn-griglia');
   var carte = el('mn-slide');
@@ -229,11 +231,11 @@
         var foglio = document.createElement('div');
         foglio.className = 'mn-foglio';
         var nome = document.createElement('span');
-        nome.textContent = (i + 1) + '. ' + (s.title || 'Senza titolo') + (s.viste ? ' ✓' : '');
+        nome.textContent = (i + 1) + '. ' + nomeDi(s) + (s.viste ? ' ✓' : '');
         c.appendChild(foglio);
         c.appendChild(nome);
         carte.appendChild(c);
-        DifferenPalco.crea(foglio, { base: base, token: cfg.regiaToken, fermo: true }).mostra({ aspetto: m.aspetto, slide: s, passo: s.vista.passi });
+        DifferenPalco.crea(foglio, { base: base, token: cfg.regiaToken, fermo: true }).mostra({ aspetto: m.aspetto, slide: s, passo: s.vista.passi, tela: s.tela });
       });
       var ora = carte.querySelector('[aria-current]') || carte.firstElementChild;
       ora.focus();
@@ -300,10 +302,11 @@
 
   function piatto(t) { return t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   /** Più basso è meglio; -1 = non c'entra. Parola intera, inizio di parola, dentro, poi lettere sparse in ordine. */
-  function vicinanza(cerca, testo) {
+  function vicinanza(cerca, testo, esatta) {
     var i = testo.indexOf(cerca);
     if (i === 0) return 0;
     if (i > 0) return /\W/.test(testo[i - 1]) ? 1 : 2;
+    if (esatta) return -1;
     var k = 0;
     for (var j = 0; j < testo.length && k < cerca.length; j += 1) if (testo[j] === cerca[k]) k += 1;
     return k === cerca.length && cerca.length > 2 && testo.length < 60 ? 4 : -1;
@@ -325,8 +328,8 @@
     });
     (mazzo && cerca ? mazzo.slides : []).forEach(function (s, i) {
       var n = i + 1;
-      var titolo = s.title || 'Senza titolo';
-      var v = String(n) === cerca ? -1 : vicinanza(cerca, piatto(titolo));
+      var titolo = nomeDi(s);
+      var v = String(n) === cerca ? -1 : vicinanza(cerca, piatto(titolo), true);
       var sotto = '';
       if (String(n) === cerca) v = 0;
       else if (v < 0) {

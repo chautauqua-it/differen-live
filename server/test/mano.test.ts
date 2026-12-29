@@ -13,7 +13,8 @@ import { AccessLog } from '../src/accessLog.ts';
 import { InMemoryPresentationSource } from '../src/presentationContent.ts';
 import { applyLiveCommand, LiveRegistry, LiveSession } from '../src/live.ts';
 import { createHttpServer } from '../src/httpServer.ts';
-import { Mano, MAX_COORDINATE_MESSAGGIO, MAX_TRATTI, type MessaggioMano } from '../src/mano.ts';
+import { GestoreSchermi } from '../src/schermi.ts';
+import { Mano, MAX_COORDINATE_MESSAGGIO, MAX_TRATTI, SENZA_MANO, type MessaggioMano } from '../src/mano.ts';
 
 const TRATTO = { id: 't1', penna: 'penna', da: 0, punti: [10, 20, 30, 40] };
 const sessione = () => new LiveSession({
@@ -211,6 +212,29 @@ test('HTTP: il puntatore ha un limite suo e non consuma quello dei comandi', asy
     const r = await fetch(`${base}/live/p/comando`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regia-token': token }, body: '{"azione":"avanti"}' });
     assert.equal(r.status, 200);
   }, { manoRateLimit: { max: 3, windowMs: 10_000 } });
+});
+
+test('schermo abbinato: segue la mano solo finché segue la slide in corso', () => {
+  const registro = new LiveRegistry();
+  const gestore = new GestoreSchermi();
+  const session = registro.create({ presentationId: 'p', regiaToken: 'tok', slides: [{ index: 0, title: 'Uno', text: 'Testo', notes: [] }] });
+  const { schermo } = gestore.nuovo('10.0.0.1')!;
+  const scollega = gestore.collega(schermo);
+  assert.equal(schermo.rev(), SENZA_MANO, 'in attesa non riceve niente');
+  assert.ok(gestore.abbina(session, schermo.codice).ok);
+  const visti: unknown[] = [];
+  schermo.on('mano', (m) => visti.push(m));
+  session.mano.applica({ tratto: TRATTO, punta: { tipo: 'laser', x: 1, y: 1 }, sipario: 'nero' });
+  assert.equal(visti.length, 3);
+  assert.equal(schermo.statoMano().sipario, 'nero');
+  schermo.modo = 'qr';
+  session.mano.applica({ punta: { tipo: 'laser', x: 2, y: 2 } });
+  assert.equal(visti.length, 3);
+  assert.equal(schermo.rev(), SENZA_MANO);
+  assert.deepEqual(schermo.statoMano(), { tratti: [], sipario: null });
+  registro.delete('p');
+  scollega();
+  assert.equal(session.mano.listenerCount('mano'), 0, 'chiusa la sala non resta nessuno in ascolto');
 });
 
 // --- Nel browser: le parti che sono pura geometria -----------------------------
