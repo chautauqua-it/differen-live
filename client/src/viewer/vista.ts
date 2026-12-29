@@ -6,6 +6,7 @@
 import { escapeHtml } from '../renderer/render.ts';
 import type { Block, DirettivaBlock, MediaBlock, Presentation, Slide } from '../schema/types.ts';
 import { codiceHtml, inlineHtml, leggiTabella, testoHtml } from './markdown.ts';
+import { abbinaMossa, type ElementoMossa, leggiPassiRighe } from './mossa.ts';
 import { pulisciSvg, titoloSvg } from './svg.ts';
 import { eWidget, problemiWidget, widgetHtml } from './widget.ts';
 
@@ -38,6 +39,10 @@ export interface VistaSlide {
   luogo?: LuogoTela;
   /** Alternativa statica della tela, già pulita. */
   sfondo?: string;
+  /** `differen-live:mossa`: il palco vola fra gli elementi uguali di questa e della slide precedente. */
+  mossa?: boolean;
+  /** Elementi riconoscibili per l'abbinamento di `mossa` (solo per controllaDirettive: il palco guarda il DOM vero). */
+  elementiMossa: ElementoMossa[];
 }
 
 /** Hype cita i media per solo nome: niente cartelle, indirizzi o nomi nascosti. */
@@ -102,6 +107,14 @@ function mediaHtml(m: MediaBlock, conTesto: boolean, media: string[]): { html: s
   return { html: `<figure class="dl-figura">${img}</figure>`, dove: 'corpo' };
 }
 
+/** Righe di codice una per `<span>`, con i passi di `righe` scritti sul `<pre>`. */
+function codiceRigheHtml(code: string, lang: string, passiRighe: number[][]): string {
+  const righe = code.split('\n');
+  const corpo = righe.map((r, i) => `<span class="dl-riga" data-riga="${i + 1}">${codiceHtml(r, lang)}</span>`).join('\n');
+  const attr = escapeHtml(JSON.stringify(passiRighe));
+  return `<pre class="dl-codice dl-codice-passi" data-lang="${escapeHtml(lang)}" data-righe-passi="${attr}"><code>${corpo}</code></pre>`;
+}
+
 /** Numera le voci mostrate una alla volta. */
 function conPassi(html: string): { html: string; passi: number } {
   let passi = 0;
@@ -151,6 +164,10 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
   let widget: DirettivaBlock | undefined;
   let aPassi = false;
   let attendeSfondo = false;
+  let mossa = false;
+  let righePendenti: unknown;
+  const elementiMossa: ElementoMossa[] = [];
+  const aggiungi = (parziale: Omit<ElementoMossa, 'indice'>) => elementiMossa.push({ indice: elementiMossa.length, ...parziale });
 
   const metti = (tipo: 'testo' | 'figura', html: string) => {
     let h = html;
@@ -169,11 +186,14 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
   visibili.forEach((b: Block, k) => {
     switch (b.type) {
       case 'title':
+        aggiungi({ testo: b.text });
         if (b !== titoloBlocco) corpo.push({ tipo: 'testo', html: `<h3>${inlineHtml(b.text)}</h3>` });
         break;
       case 'direttiva':
         if (eWidget(b.nome)) widget = b;
         else if (b.nome === 'passi') aPassi = true;
+        else if (b.nome === 'mossa') mossa = true;
+        else if (b.nome === 'righe') righePendenti = b.dati?.passi;
         else if (b.nome === 'tela') {
           tela = leggiTela(b);
           attendeSfondo = tela !== undefined;
@@ -184,11 +204,13 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
         widget = undefined;
         if (w) layout ??= 'dati';
         else if (leggiTabella(b.markdown)) layout ??= 'dati';
+        else b.markdown.split('\n').forEach((riga) => { if (riga.trim() !== '') aggiungi({ testo: riga }); });
         metti(w ? 'figura' : 'testo', w ?? testoHtml(b.markdown));
         break;
       }
       case 'media': {
         const m = mediaHtml(b, conTesto, media);
+        if (NOME_MEDIA_RE.test(b.url)) aggiungi({ src: b.url });
         if (m.dove === 'angolo') angoli.push(m.html);
         else if (m.dove === 'fondo' && !attendeSfondo) {
           fondo = m.html;
@@ -203,14 +225,25 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
         const svg = pulisciSvg(b.markup, prefisso);
         const t = titoloSvg(b.markup);
         if (t) titoliFigure.push(t);
+        for (const m of b.markup.matchAll(/\bid\s*=\s*"([^"]+)"/g)) aggiungi({ id: m[1] });
         layout ??= 'figura';
         metti('figura', svg ? `<figure class="dl-figura dl-disegno">${svg}</figure>` : '<p class="dl-manca">Disegno non leggibile</p>');
         break;
       }
-      case 'code':
+      case 'code': {
         layout ??= 'codice';
-        metti('figura', `<pre class="dl-codice" data-lang="${escapeHtml(b.lang)}"><code>${codiceHtml(b.code, b.lang)}</code></pre>`);
+        b.code.split('\n').forEach((riga) => aggiungi({ codice: riga }));
+        const righeCodice = b.code.split('\n');
+        const passiRighe = righePendenti !== undefined ? leggiPassiRighe(righePendenti, righeCodice.length) : undefined;
+        righePendenti = undefined;
+        if (passiRighe) {
+          passi = Math.max(passi, passiRighe.length);
+          metti('figura', codiceRigheHtml(b.code, b.lang, passiRighe));
+        } else {
+          metti('figura', `<pre class="dl-codice" data-lang="${escapeHtml(b.lang)}"><code>${codiceHtml(b.code, b.lang)}</code></pre>`);
+        }
         break;
+      }
       case 'live-data': {
         layout ??= 'dati';
         // Il valore di riserva può già essere scritto sopra (vedi exportHype): non si ripete.
@@ -250,9 +283,11 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
     passi,
     media: [...new Set(media)],
     figure: titoliFigure,
+    elementiMossa,
     ...(tela ? { tela } : {}),
     ...(luogo ? { luogo } : {}),
     ...(sfondo ? { sfondo } : {}),
+    ...(mossa ? { mossa } : {}),
   };
 }
 
@@ -263,7 +298,7 @@ export interface RilievoFormato {
   proposta: string;
 }
 
-const DIRETTIVE = new Set(['sinottico', 'numeri', 'barre', 'linea', 'tappe', 'passi', 'tela', 'luogo', 'marchio', 'versione']);
+const DIRETTIVE = new Set(['sinottico', 'numeri', 'barre', 'linea', 'tappe', 'passi', 'tela', 'luogo', 'marchio', 'versione', 'mossa', 'righe']);
 
 /** Controlla le direttive: ciò che `hype check` non può vedere, perché per Hype sono commenti. */
 export function controllaDirettive(p: Presentation): RilievoFormato[] {
@@ -284,6 +319,20 @@ export function controllaDirettive(p: Presentation): RilievoFormato[] {
         }
       } else if (b.nome === 'passi') {
         if (vistaSlide(s, i).passi === 0) nota('passi: non c\'è un elenco o un widget da mostrare una voce alla volta', 'mettere la direttiva subito prima dell\'elenco, o toglierla');
+      } else if (b.nome === 'mossa') {
+        if (i === 0) nota('mossa: non ha senso sulla prima slide, non c\'è una slide precedente', 'togliere la direttiva dalla prima slide');
+        else {
+          const precedente = vistaSlide(p.slides[i - 1], i - 1).elementiMossa;
+          const attuale = vistaSlide(s, i).elementiMossa;
+          if (precedente.length === 0 || attuale.length === 0 || abbinaMossa(precedente, attuale).length === 0) {
+            nota('mossa: nessun elemento in comune con la slide precedente', 'mossa vola fra elementi uguali: senza nulla in comune si vede solo una dissolvenza, togliere la direttiva');
+          }
+        }
+      } else if (b.nome === 'righe') {
+        if (seguente?.type !== 'code') nota('righe: la direttiva deve stare subito prima di un blocco di codice', 'spostare la direttiva appena sopra il blocco ```');
+        else if (leggiPassiRighe(b.dati?.passi, seguente.code.split('\n').length) === undefined) {
+          nota('righe: "passi" non è valido (manca, non è un array di righe, più di 20 passi, o una riga fuori dal codice)', 'usare {"passi": ["1-3", "5"]} con numeri di riga dentro il blocco, al massimo 20 passi');
+        }
       } else if (b.nome === 'tela') {
         const t = leggiTela(b);
         if (!t) return nota('tela: manca un "id" valido', 'aggiungere "id" con lettere, cifre o trattini');
