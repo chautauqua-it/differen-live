@@ -88,6 +88,10 @@
 .dl-tabella .dl-a-destra { text-align: right; white-space: nowrap; } .dl-tabella .dl-a-centro { text-align: center; }
 .dl-codice { margin: 0; font-family: var(--f-codice); font-size: 0.8em; line-height: 1.5; background: var(--tenue); border-radius: 0.5em; padding: 1em 1.2em; white-space: pre; }
 .dl-slide .dl-codice code { background: none; padding: 0; font-size: 1em; }
+/* `righe`: la riga a fuoco resta intera, le altre si attenuano senza sparire (restano leggibili sulla `lettura`). */
+.dl-riga { display: block; transition: opacity 0.35s ease; }
+.dl-codice-passi .dl-riga.dl-attenuata { opacity: 0.32; }
+.dl-lettura .dl-riga.dl-attenuata { opacity: 0.55; }
 .dl-k-commento { color: var(--dark-foreground); font-style: italic; } .dl-k-stringa { color: var(--green); } .dl-k-numero { color: var(--magenta); } .dl-k-parola { color: var(--accent); font-weight: 600; }
 
 /* --- Widget --------------------------------------------------------------- */

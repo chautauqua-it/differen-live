@@ -141,6 +141,95 @@
       e.classList.toggle('dl-nascosta', nascosta);
       if (eraNascosta && !nascosta && !quieto) tutti(e, '[data-conta]').forEach(conta);
     });
+    // Codice a passi (direttiva `righe`): a fuoco solo le righe del passo corrente, le altre attenuate.
+    tutti(slide, '.dl-codice-passi').forEach(function (pre) {
+      var lista;
+      try { lista = JSON.parse(pre.dataset.righePassi); } catch (e) { lista = null; }
+      var righe = passo > 0 && lista && lista[passo - 1] ? lista[passo - 1] : null;
+      tutti(pre, '.dl-riga').forEach(function (r) {
+        r.classList.toggle('dl-attenuata', !!righe && righe.indexOf(Number(r.dataset.riga)) === -1);
+      });
+    });
+  }
+
+  // --- Mossa (FLIP) ---------------------------------------------------
+  // Stessa priorità dell'abbinamento in mossa.ts: media, testo normalizzato,
+  // id originale (tolto il prefisso che vista.ts mette agli svg), riga di codice.
+  var RE_PREFISSO_ID = /^s\d+-/;
+  function normalizzaTesto(s) { return s.replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function candidatiMossa(radice) {
+    var out = [];
+    tutti(radice, '[data-src]').forEach(function (e) { out.push({ e: e, src: e.dataset.src }); });
+    tutti(radice, '.dl-riga').forEach(function (e) { out.push({ e: e, codice: e.textContent }); });
+    tutti(radice, 'h1,h2,h3,li,td,p,blockquote,figcaption,.dl-valore').forEach(function (e) {
+      if (e.closest('.dl-riga')) return;
+      var t = e.textContent;
+      if (t && t.trim() !== '') out.push({ e: e, testo: normalizzaTesto(t) });
+    });
+    tutti(radice, '[id]').forEach(function (e) { out.push({ e: e, id: e.id.replace(RE_PREFISSO_ID, '') }); });
+    return out;
+  }
+  function abbinaMossaDom(prima, dopo) {
+    var usatiPrima = {};
+    var usatiDopo = {};
+    var abbinamenti = [];
+    ['src', 'testo', 'id', 'codice'].forEach(function (chiave) {
+      var gruppi = {};
+      prima.forEach(function (c, i) {
+        if (usatiPrima[i] || c[chiave] === undefined || c[chiave] === '') return;
+        (gruppi[c[chiave]] = gruppi[c[chiave]] || []).push(i);
+      });
+      dopo.forEach(function (c, j) {
+        if (usatiDopo[j] || c[chiave] === undefined || c[chiave] === '') return;
+        var lista = gruppi[c[chiave]];
+        if (!lista || lista.length === 0) return;
+        var i = lista.shift();
+        usatiPrima[i] = true;
+        usatiDopo[j] = true;
+        abbinamenti.push({ da: prima[i].e, a: c.e });
+      });
+    });
+    return abbinamenti;
+  }
+
+  /** Spazio del palco (1920x1080): la cornice è scalata, si divide per la scala per avere coordinate vere. */
+  function rettoPalco(e, scala) {
+    var r = e.getBoundingClientRect();
+    return { x: r.left / scala, y: r.top / scala, w: r.width / scala, h: r.height / scala };
+  }
+
+  /**
+   * FLIP: `vecchia` è la slide (o il suo contenuto) che sta per sparire, `nuova` quella che
+   * la sostituisce, già nel DOM e nella sua posizione finale. Gli elementi abbinati volano
+   * dalla vecchia posizione alla nuova; gli altri entrano/escono in dissolvenza.
+   */
+  function voloMossa(vecchia, nuova, scala, durataMs) {
+    var prima = candidatiMossa(vecchia);
+    var dopo = candidatiMossa(nuova);
+    var abbinamenti = abbinaMossaDom(prima, dopo);
+    if (abbinamenti.length === 0) return false;
+    abbinamenti.forEach(function (m) {
+      var da = rettoPalco(m.da, scala);
+      var a = rettoPalco(m.a, scala);
+      if (!a.w || !a.h) return;
+      var dx = da.x - a.x;
+      var dy = da.y - a.y;
+      var sx = da.w / a.w;
+      var sy = da.h / a.h;
+      // Testo che cambia corpo: scala uniforme, mai deformato.
+      var s = (sx + sy) / 2;
+      var origine = m.a.style.transformOrigin;
+      m.a.style.transformOrigin = 'top left';
+      m.a.animate(
+        [{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + s + ')', opacity: 1 }, { transform: 'none', opacity: 1 }],
+        { duration: durataMs, easing: 'cubic-bezier(.4,0,.2,1)' },
+      ).onfinish = function () { m.a.style.transformOrigin = origine; };
+    });
+    dopo.forEach(function (c) {
+      if (abbinamenti.some(function (m) { return m.a === c.e; })) return;
+      c.e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: Math.round(durataMs * 0.6) });
+    });
+    return true;
   }
 
   function anima(slide, quieto) {
@@ -195,11 +284,13 @@
     var attuale = null; // { chiave, slide, elemento }
     var tela = null;
     var aspettoVisto = '';
+    var scalaAttuale = 1;
 
     function ridimensiona() {
       var r = contenitore.getBoundingClientRect();
       if (!r.width || !r.height) return;
       var s = Math.min(r.width / L, r.height / H);
+      scalaAttuale = s || 1;
       cornice.style.transform = 'translate(' + (r.width - L * s) / 2 + 'px,' + (r.height - H * s) / 2 + 'px) scale(' + s + ')';
     }
     if (globale.ResizeObserver) new ResizeObserver(ridimensiona).observe(contenitore);
@@ -399,9 +490,15 @@
         return;
       }
       if (tela) { clearTimeout(tela.attesa); tela = null; }
+      // mossa: niente volo sulla tela (ignorata lì), a fermo/quiete, o senza Element.animate.
+      var vecchiaSlide = stato.slide.vista.mossa && !quieto && !opz.fermo && cornice.animate ? attuale && attuale.slide : null;
       var s = nuovaSlide(nuovoPiano(), stato);
       attuale = { chiave: chiave, slide: s };
-      requestAnimationFrame(function () { anima(s, quieto); });
+      if (vecchiaSlide && vecchiaSlide.isConnected && voloMossa(vecchiaSlide, s, scalaAttuale, 600)) {
+        // Volato: gli elementi comuni non si dissolvono con il resto del piano vecchio.
+      } else {
+        requestAnimationFrame(function () { anima(s, quieto); });
+      }
     }
 
     return { mostra: mostra };
