@@ -1,0 +1,21 @@
+/* La mano di chi presenta: inchiostro, laser, luce, lente e sipario, sopra il palco. */
+.dl-mano, .dl-mano > * { position: absolute; inset: 0; pointer-events: none; }
+.dl-mano { z-index: 3; overflow: hidden; }
+.dl-mano svg { width: 1920px; height: 1080px; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.dl-penna { stroke: var(--red, #e5484d); stroke-width: 8; }
+.dl-evidenziatore { stroke: var(--yellow, #ffd43b); stroke-width: 40; opacity: 0.38; }
+.dl-laser path { stroke: #ff2d3d; }
+.dl-laser path:nth-child(1) { stroke-width: 9; opacity: 0.25; }
+.dl-laser path:nth-child(2) { stroke-width: 14; opacity: 0.45; }
+.dl-laser path:nth-child(3) { stroke-width: 20; }
+.dl-laser circle { fill: #fff; stroke: #ff2d3d; stroke-width: 9; filter: drop-shadow(0 0 16px #ff2d3d); }
+.dl-laser, .dl-luce { opacity: 0; transition: opacity 0.18s; }
+.dl-laser.dl-si, .dl-luce.dl-si { opacity: 1; }
+.dl-luce { background: radial-gradient(circle at var(--x, 960px) var(--y, 540px), transparent 0 230px, rgba(0, 0, 0, 0.8) 262px); }
+.dl-ingrandibile { transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.dl-sipario { position: absolute; inset: 0; z-index: 8; opacity: 0; visibility: hidden; transition: opacity 0.25s, visibility 0.25s; }
+.dl-sipario[data-colore="nero"] { background: #000; }
+.dl-sipario[data-colore="bianco"] { background: #fff; }
+.dl-sipario.dl-si { opacity: 1; visibility: visible; }
+.dl-sipario-sala { position: fixed; }
+@media (prefers-reduced-motion: reduce) { .dl-ingrandibile, .dl-sipario, .dl-laser, .dl-luce { transition: none; } }

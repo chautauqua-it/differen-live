@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { getScreenCss } from './livePages.ts';
 import { LUNGHEZZA_CODICE, MAX_MINUTI_TIMER } from './schermi.ts';
+import { MANO_SCRIPT, MANO_TESTA } from './manoPagine.ts';
 import { SENZA_SCHERMO_SCRIPT, SENZA_SCHERMO_TESTA } from './senzaSlidePagine.ts';
 import {
   SPECCHIO_REGIA_CORPO, SPECCHIO_REGIA_PULSANTE, SPECCHIO_REGIA_SCRIPT, SPECCHIO_REGIA_TESTA, SPECCHIO_SCHERMO_CORPO, SPECCHIO_SCHERMO_SCRIPT, SPECCHIO_SCHERMO_TESTA,
@@ -31,7 +32,7 @@ export function renderSchermoPage(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>differen live! — collega questo schermo</title>
 <link rel="stylesheet" href="/schermo/assets/palco.css">
-${SENZA_SCHERMO_TESTA}<link rel="stylesheet" href="/schermo/assets/schermo.css">
+${MANO_TESTA}${SENZA_SCHERMO_TESTA}<link rel="stylesheet" href="/schermo/assets/schermo.css">
 ${SPECCHIO_SCHERMO_TESTA}</head>
 <body>
 <div class="dl-screen-slide" id="sc-palco"></div>
@@ -62,7 +63,7 @@ ${SPECCHIO_SCHERMO_CORPO}<main class="sc-strato sc-attesa" id="sc-attesa">
 </main>
 <div class="sc-parola" id="sc-parola" hidden><span>Schermo collegato</span><strong id="sc-parola-testo"></strong></div>
 <script src="/live/assets/palco.js"></script>
-${SENZA_SCHERMO_SCRIPT}${SPECCHIO_SCHERMO_SCRIPT}<script src="/schermo/assets/schermo.js"></script>
+${SENZA_SCHERMO_SCRIPT}${MANO_SCRIPT}${SPECCHIO_SCHERMO_SCRIPT}<script src="/schermo/assets/schermo.js"></script>
 </body>
 </html>
 `;

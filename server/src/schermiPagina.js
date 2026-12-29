@@ -7,6 +7,7 @@
   var palcoEl = el('sc-palco');
   var fonte = null;
   var palco = null;
+  var mano = null;
   var salaId = '';
   var contatore = 0;
   var qrPer = '';
@@ -61,6 +62,10 @@
         posta('presente').then(null, function () { /* al prossimo battito */ });
       }
     };
+    // Arriva sempre dopo la slide a cui si riferisce.
+    questa.addEventListener('mano', function (ev) {
+      if (fonte === questa && mano) mano.evento(JSON.parse(ev.data));
+    });
     questa.onerror = function () {
       if (fonte !== questa) return;
       chiudi();
@@ -115,6 +120,8 @@
     palcoEl.textContent = '';
     palcoEl.className = 'dl-screen-slide';
     palco = null;
+    if (mano) mano.togli();
+    mano = null;
     ['sc-immagine', 'sc-qr-riquadro'].forEach(function (id) { el(id).textContent = ''; el(id).scVoluta = ''; });
     ['sc-domande-img', 'sc-voto-img'].forEach(function (id) { el(id).removeAttribute('src'); });
     el('sc-voto-esiti').textContent = '';
@@ -156,7 +163,10 @@
       return;
     }
     window.DifferenPalco.completa(scena);
-    if (!palco) palco = window.DifferenPalco.crea(palcoEl, { base: base });
+    if (!palco) {
+      palco = window.DifferenPalco.crea(palcoEl, { base: base });
+      mano = window.DifferenMano.crea(palcoEl, { sala: true });
+    }
     colori(scena.aspetto.colori);
     palco.mostra(scena);
     var qr = el('sc-domande');

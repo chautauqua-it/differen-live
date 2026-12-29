@@ -9,6 +9,7 @@
 // Ciò che arriva allo schermo si costruisce qui campo per campo: note, token,
 // domande e slide successive non hanno modo di entrarci.
 
+import type { MessaggioMano, StatoMano } from './mano.ts';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
@@ -152,6 +153,23 @@ export class Schermo extends EventEmitter {
     };
   }
 
+  /** La mano di chi presenta si vede solo dove si vede la slide in corso. */
+  private segueLaMano(): boolean {
+    return !!this.sala && !this.finito && this.modo === 'segui' && !this.fermo && !this.sovrapposto && !this.sala.session.senza;
+  }
+
+  rev(): string {
+    return this.segueLaMano() ? this.sala!.session.mano.rev() : '-';
+  }
+
+  statoMano(): StatoMano {
+    return this.segueLaMano() ? this.sala!.session.mano.stato() : { tratti: [], sipario: null };
+  }
+
+  passaMano(m?: MessaggioMano): void {
+    if (this.segueLaMano()) this.emit('mano', m);
+  }
+
   stato(): StatoSchermo {
     if (this.finito) return { fase: 'fine' };
     if (!this.sala) return { fase: 'attesa', codice: this.codice, parola: this.parola };
@@ -288,6 +306,7 @@ export class GestoreSchermi {
     const chiudi = () => {
       clearTimeout(sala.scadenza);
       session.off('change', aggiorna);
+      session.mano.off('mano', passa);
       session.off('fine', chiudi);
       this.sale.delete(session);
       for (const s of [...sala.schermi.values()]) this.termina(s);
@@ -295,11 +314,15 @@ export class GestoreSchermi {
     const aggiorna = () => {
       for (const s of sala.schermi.values()) if (s.modo === 'segui' && !s.fermo) s.emit('change');
     };
+    const passa = (m?: MessaggioMano) => {
+      for (const s of sala.schermi.values()) s.passaMano(m);
+    };
     // Scaduta la regia nessuno potrebbe più comandare lo schermo di un altro: si libera.
     const scadenza = setTimeout(chiudi, Math.min(2 ** 31 - 1, Math.max(0, session.regiaTokenExpiresAt.getTime() - Date.now())));
     scadenza.unref();
     const sala: Sala = { session, schermi: new Map(), scadenza };
     session.on('change', aggiorna);
+    session.mano.on('mano', passa);
     session.on('fine', chiudi);
     this.sale.set(session, sala);
     return sala;

@@ -50,6 +50,7 @@ import { creaSchermiApi } from './schermiApi.ts';
 import type { ConfigIce } from './ice.ts';
 import type { OpzioniSchermi } from './schermi.ts';
 import { creaLentiApi } from './lentiApi.ts';
+import type { FonteMano, MessaggioMano } from './mano.ts';
 import { liveAssets, renderScreenPage, renderPresenterPage, renderPresenterErrorPage, renderVotePage, renderLetturaPage, renderLetturaErrorPage } from './livePages.ts';
 import { InManutenzioneError, Manutenzione, creaManutenzioneApi, rispondiInManutenzione } from './manutenzione.ts';
 import { ascoltoAssets, creaAscoltoApi, type AscoltoApi } from './ascoltoApi.ts';
@@ -99,6 +100,7 @@ export interface HttpServerDeps extends DownloadPdfDeps {
   adminKey: string;
   /** Default: 30 richieste ogni 10s per IP. */
   comandoRateLimit?: RateLimitConfig;
+  manoRateLimit?: RateLimitConfig;
   /** Default: 400 richieste ogni 10s per IP (una sala intera può avere un solo IP). */
   votoRateLimit?: RateLimitConfig;
   /** Default: 10 voti ogni 10s per persona. */
@@ -222,6 +224,8 @@ export interface SseOptions {
   soloSeCambia?: boolean;
   /** Ultimo passaggio prima dell'invio, dopo il confronto di `soloSeCambia` (che vale sullo stato intero). */
   prepara?: (dati: unknown) => unknown;
+  /** Laser, inchiostro e sipario (mano.ts). `punta` falso: solo ciò che resta, per chi segue dal telefono. */
+  mano?: { fonte: FonteMano; punta: boolean };
   /** Chiamata una volta sola, quando lo stream finisce. */
   allaFine?: () => void;
 }
@@ -274,6 +278,7 @@ export function startSse(
       'change',
       onChange,
     );
+    options.mano?.fonte.off('mano', scriviMano);
     options.allaFine?.();
   };
   let ultimo = '';
@@ -302,18 +307,48 @@ export function startSse(
     ultimo = dati;
     safeWrite(`data: ${options.prepara ? JSON.stringify(options.prepara(stato)) : dati}\n\n`);
   };
-  const onChange = () => write();
+  // Sempre dopo la slide a cui si riferisce. Chi ha saltato una revisione, o è appena arrivato, riceve tutto.
+  let revMano = '';
+  let manoInSospeso = false;
+  const scriviMano = (m?: MessaggioMano) => {
+    if (!options.mano || closed || (options.isStillAuthorized && !options.isStillAuthorized())) return;
+    const { fonte, punta } = options.mano;
+    const manda = (dati: unknown) => safeWrite(`event: mano\ndata: ${JSON.stringify(dati)}\n\n`);
+    if (m && 'punta' in m) {
+      if (punta && !res.writableNeedDrain) manda(m);
+      return;
+    }
+    if (fonte.rev() === revMano) return;
+    if (res.writableNeedDrain) {
+      manoInSospeso = true;
+      return;
+    }
+    if (m && m.prima === revMano) manda({ tratto: m.tratto });
+    else manda({ tutto: fonte.stato() });
+    revMano = fonte.rev();
+  };
+  const onChange = () => {
+    write();
+    scriviMano();
+  };
   session.on('change', onChange);
+  options.mano?.fonte.on('mano', scriviMano);
   heartbeat = setInterval(() => write(true), options.heartbeatMs ?? SSE_HEARTBEAT_MS);
   res.on('drain', () => {
-    if (!inSospeso) return;
-    inSospeso = false;
-    write();
+    if (inSospeso) {
+      inSospeso = false;
+      write();
+    }
+    if (manoInSospeso) {
+      manoInSospeso = false;
+      scriviMano();
+    }
   });
   req.on('close', cleanup);
   res.on('close', cleanup);
   res.on('error', cleanup);
   write();
+  scriviMano();
 }
 
 const TIPI_FILE: Record<string, string> = {
@@ -372,6 +407,7 @@ export function decodifica(s: string): string {
 
 interface Limiti {
   comando: RateLimiter;
+  mano: RateLimiter;
   voto: { ip: RateLimiter; persona: RateLimiter };
   domanda: { ip: RateLimiter; persona: RateLimiter };
   nuovePersone: RateLimiter;
@@ -385,6 +421,8 @@ export function createHttpServer(date: HttpServerDeps): Server {
   const limite = (scelto: RateLimitConfig | undefined, max: number, windowMs = 10_000) => new RateLimiter(scelto?.max ?? max, scelto?.windowMs ?? windowMs);
   const limiti: Limiti = {
     comando: limite(deps.comandoRateLimit, 30),
+    // Un puntatore che si muove manda una ventina di messaggi al secondo.
+    mano: limite(deps.manoRateLimit, 500),
     voto: { ip: limite(deps.votoRateLimit, MAX_PERSONE_PER_IP), persona: limite(deps.votoPersonaRateLimit, 10) },
     domanda: { ip: limite(deps.domandaIpRateLimit, MAX_PERSONE_PER_IP), persona: limite(deps.domandaPersonaRateLimit, 6) },
     nuovePersone: limite(deps.nuovePersoneRateLimit, MAX_PERSONE_PER_IP, FINESTRA_NUOVE_PERSONE_MS),
@@ -817,7 +855,7 @@ function handleRequest(
   }
 
   // --- Canale Live -------------------------------------------------------
-  const liveMatch = url.pathname.match(/^\/live\/([^/]+)\/(sessione|comando|voto|domanda|domanda-voto|slide-dal-vivo\.md|eventi|regia|url-voto|revoca-regia)$/);
+  const liveMatch = url.pathname.match(/^\/live\/([^/]+)\/(sessione|comando|mano|mazzo|voto|domanda|domanda-voto|slide-dal-vivo\.md|eventi|regia|url-voto|revoca-regia)$/);
   if (liveMatch) {
     const presentationId = decodeURIComponent(liveMatch[1]);
     const action = liveMatch[2];
@@ -868,6 +906,42 @@ function handleRequest(
       }
       session.revokeRegiaToken();
       sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // La mano sullo schermo e la griglia delle slide: solo con il token di regia.
+    if ((method === 'POST' && action === 'mano') || (method === 'GET' && action === 'mazzo')) {
+      if (!session) {
+        sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
+        return;
+      }
+      if (!session.isRegiaToken(regiaTokenFrom(req, url))) {
+        sendJson(res, 403, { ok: false, message: 'token di regia mancante, scaduto, revocato o non valido' });
+        return;
+      }
+      if (!(action === 'mano' ? limiti.mano : limiti.comando).check(clientIpFrom(req)).allowed) {
+        sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
+        return;
+      }
+      const mazzo = session.mazzoRegia();
+      if (!mazzo) {
+        sendJson(res, 400, { ok: false, message: 'questo incontro è senza slide' });
+        return;
+      }
+      if (action === 'mazzo') {
+        sendJson(res, 200, { ok: true, ...mazzo });
+        return;
+      }
+      readJsonBodyLimited(req)
+        .then((letto) => {
+          if (!letto.ok) {
+            sendJson(res, letto.reason === 'too-large' ? 413 : 400, { ok: false, message: 'messaggio non valido' });
+            return;
+          }
+          const esito = session.mano.applica(letto.body);
+          sendJson(res, esito.ok ? 200 : 400, esito);
+        })
+        .catch((err) => sendInternalError(res, err));
       return;
     }
 
@@ -1047,6 +1121,8 @@ function handleRequest(
         heartbeatMs: sseHeartbeatMs,
         soloSeCambia: true,
         prepara: creaAlleggeritore() as (dati: unknown) => unknown,
+        // Il laser lo chiede solo lo schermo della sala: a trecento telefoni non serve.
+        mano: { fonte: session.mano, punta: url.searchParams.get('punta') === '1' },
         allaFine: libera,
       });
       return;
@@ -1066,6 +1142,7 @@ function handleRequest(
         isStillAuthorized: () => session.isRegiaToken(token),
         heartbeatMs: sseHeartbeatMs,
         prepara: creaAlleggeritore() as (dati: unknown) => unknown,
+        mano: { fonte: session.mano, punta: true },
       });
       return;
     }

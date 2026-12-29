@@ -12,6 +12,7 @@ import { createEmptyPresentation } from '../../client/src/schema/types.ts';
 import { exportHype } from '../../client/src/hype/hype.ts';
 import { DomandeLive, type DomandePubblico, type DomandeRelatore } from './domande.ts';
 import { SalaSenzaSlide, comandoSenzaSlide, type SenzaPubblica, type SenzaRelatore } from './senzaSlideSala.ts';
+import { Mano } from './mano.ts';
 import type { IncontroSenzaSlide } from './senzaSlide.ts';
 import type { Marchio } from '../../client/src/brand/marchio.ts';
 import { logoPerFondo } from '../../client/src/brand/marchio.ts';
@@ -297,6 +298,8 @@ export class LiveSession extends EventEmitter {
   readonly title: string | undefined;
   readonly domande: DomandeLive;
   readonly senza: SalaSenzaSlide | undefined;
+  /** Laser, inchiostro e sipario: su un canale loro, mai negli snapshot. */
+  readonly mano: Mano;
   private filo: SlideInScena | null = null;
   /** Slide dal vivo nell'ordine in cui sono state mostrate. */
   private readonly nate: SlideInScena[] = [];
@@ -322,6 +325,7 @@ export class LiveSession extends EventEmitter {
     this.presentationId = params.presentationId;
     this.slides = params.slides.map(inScena);
     this.viste.add(this.slides[0]);
+    this.mano = new Mano(this.slides[0]);
     this.marchio = params.marchio;
     this.aspetto = aspettoDi(params.colori, params.marchio);
     this.title = params.title;
@@ -358,6 +362,7 @@ export class LiveSession extends EventEmitter {
   /** Ferma ogni preparazione in corso (sessione sostituita, tolta o regia revocata). */
   chiudi(): void {
     this.domande.chiudi();
+    this.mano.chiudi();
     this.emit('fine');
   }
 
@@ -369,7 +374,7 @@ export class LiveSession extends EventEmitter {
       passo: this.passo,
       prossima: this.vicina(1),
       /** Fuori dal percorso normale: qui non ci si muove mai da soli. */
-      deviazione: this.insieme || this.filo !== null || this.slides[this.currentIndex].dalVivo === true,
+      deviazione: this.insieme || this.mano.sipario !== null || this.filo !== null || this.slides[this.currentIndex].dalVivo === true,
       /** Fine del tempo indicato dal relatore, in millisecondi. */
       scadenza: p ? p.chiestoIl + p.minuti * 60_000 : null,
       slides: this.slides.map((s) => ({
@@ -438,6 +443,7 @@ export class LiveSession extends EventEmitter {
     // Tornati su una slide della presentazione, il filo è già ripreso.
     if (!slide.dalVivo) this.filo = null;
     this.emit('change');
+    this.mano.cambiaSlide(slide);
   }
 
   /** Prima slide percorribile in una direzione, saltando quelle dal vivo già chiuse. */
@@ -513,6 +519,15 @@ export class LiveSession extends EventEmitter {
   elencoSlide(): { numero: number; titolo?: string; vista: boolean }[] {
     if (this.senza) return [];
     return this.slides.map((s, i) => ({ numero: i + 1, ...(s.title !== undefined ? { titolo: s.title } : {}), vista: this.viste.has(s) }));
+  }
+
+  /** Tutte le slide con il loro aspetto, per la griglia e la ricerca della regia: mai per il pubblico. */
+  mazzoRegia() {
+    if (this.senza) return undefined;
+    return {
+      aspetto: this.aspetto,
+      slides: this.slides.map((s, i) => ({ ...this.slideView(i), viste: this.viste.has(s), ...(s.chiusa ? { saltata: true as const } : {}) })),
+    };
   }
 
   /** Una slide sola, con le voci tutte aperte, per lo schermo a cui il relatore la destina. Non cambia ciò che vede la sala. */
@@ -900,11 +915,12 @@ export function applyLiveCommand(session: LiveSession, command: LiveCommand): Co
       session.goTo(command.numero - 1);
       return { ok: true };
     }
+    // A sipario calato il primo tocco lo alza: la sala ritrova la slide che aveva lasciato.
     case 'avanti':
-      session.next();
+      if (!session.mano.alzaSipario()) session.next();
       return { ok: true };
     case 'indietro':
-      session.prev();
+      if (!session.mano.alzaSipario()) session.prev();
       return { ok: true };
     case 'apri-sondaggio': {
       if (!command.domanda || !Array.isArray(command.opzioni) || command.opzioni.length < 2) {

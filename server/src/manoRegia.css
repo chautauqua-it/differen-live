@@ -1,0 +1,69 @@
+/* Strumenti di chi presenta. Sul telefono la slide si apre a tutto schermo finché si tiene uno strumento. */
+.mn-barra { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
+.mn-strumento {
+  display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.6rem; padding: 0.3rem;
+  font-size: 0.85rem; border-radius: 0.5rem; border: 1px solid var(--accent-dark); background: transparent; color: var(--fg);
+}
+.mn-strumento svg { width: 1.15rem; height: 1.15rem; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mn-strumento[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--su-accent); }
+.mn-ampio, .mn-computer, .mn-grande, .mn-avanza { display: none; }
+.dl-senza .mn-barra { display: none; }
+#dl-current-palco { touch-action: pan-y; }
+.mn-in-mano #dl-current-palco { touch-action: none; cursor: crosshair; }
+.mn-in-mano[data-strumento="laser"] #dl-current-palco, .mn-in-mano[data-strumento="luce"] #dl-current-palco { cursor: none; }
+.mn-in-mano[data-strumento="lente"] #dl-current-palco { cursor: zoom-in; }
+/* Chi presenta continua a vedere la slide anche a sipario calato: gli basta una cornice che lo dica. */
+#dl-current-palco .dl-sipario { background: rgba(0, 0, 0, 0.62); pointer-events: none; }
+#dl-current-palco .dl-sipario::after {
+  content: "Sala al buio: «Avanti» o B per tornare"; position: absolute; inset: 0; display: grid; place-items: center; padding: 1rem;
+  text-align: center; color: #fff; font-size: clamp(0.75rem, 1.6vw, 1.2rem); font-weight: 600;
+}
+#dl-current-palco .dl-sipario[data-colore="bianco"]::after { content: "Sala in bianco: «Avanti» o W per tornare"; }
+
+@media (max-width: 899px) {
+  body.mn-in-mano::before { content: ""; position: fixed; inset: 0; z-index: 15; background: var(--bg); }
+  .mn-in-mano #dl-current { position: fixed; z-index: 16; inset: 0 0 12.5rem; padding: 0; background: none; border-radius: 0; display: flex; flex-direction: column; justify-content: center; }
+  .mn-in-mano #dl-current-label { text-align: center; }
+  .mn-in-mano #dl-current-palco { width: 100%; border-radius: 0; }
+  .mn-in-mano .mn-barra { position: fixed; z-index: 16; inset: auto 0.6rem 4.6rem; }
+  .mn-in-mano .mn-strumento { min-height: 3.2rem; flex-direction: column; gap: 0.15rem; font-size: 0.75rem; }
+  .mn-in-mano .mn-ampio, .mn-in-mano .mn-grande { display: flex; }
+  .mn-in-mano .mn-riposo { display: none; }
+  .mn-in-mano .mn-avanza { position: fixed; z-index: 16; inset: auto 0.6rem 0.6rem; display: flex; gap: 0.4rem; }
+  .mn-avanza .dl-nav-btn { padding: 0.8rem 0; }
+}
+@media (max-width: 899px) and (orientation: landscape) {
+  .mn-in-mano #dl-current { inset: 0 9.6rem 0 0; }
+  .mn-in-mano #dl-current-label { display: none; }
+  .mn-in-mano #dl-current-palco { width: min(100%, 177.7vh); align-self: center; }
+  .mn-in-mano .mn-barra { inset: 0.4rem 0.4rem 3.6rem auto; width: 8.8rem; grid-template-columns: repeat(2, 1fr); }
+  .mn-in-mano .mn-strumento { min-height: 0; }
+  .mn-in-mano .mn-avanza { inset: auto 0.4rem 0.4rem auto; width: 8.8rem; }
+}
+@media (min-width: 900px) {
+  .mn-ampio, .mn-computer { display: flex; }
+}
+
+.mn-avviso { position: fixed; z-index: 40; left: 50%; bottom: 1.4rem; transform: translateX(-50%); padding: 0.6rem 1.1rem; border-radius: 0.6rem; background: var(--fg); color: var(--bg); font-size: 1.1rem; font-weight: 600; pointer-events: none; }
+.mn-velo { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 0.8rem 0.8rem; background: rgba(0, 0, 0, 0.6); }
+.mn-finestra { width: min(40rem, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: 0.8rem; border: 1px solid var(--accent-dark); background: var(--bg); box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.5); }
+#mn-cerca { padding: 1rem 1.1rem; font: inherit; font-size: 1.25rem; border: none; border-bottom: 1px solid var(--accent-dark); outline: none; background: transparent; color: var(--fg); }
+#mn-esiti { margin: 0; padding: 0.4rem; list-style: none; overflow-y: auto; }
+#mn-esiti li { display: flex; align-items: baseline; gap: 0.8rem; padding: 0.6rem 0.7rem; border-radius: 0.5rem; cursor: pointer; }
+#mn-esiti li[aria-selected="true"] { background: var(--accent-dark); }
+#mn-esiti .mn-testo { flex: 1; }
+#mn-esiti small { display: block; color: var(--muted); }
+#mn-esiti li[aria-selected="true"] small { color: inherit; }
+#mn-esiti kbd { flex-shrink: 0; padding: 0.1rem 0.45rem; border: 1px solid var(--muted); border-radius: 0.3rem; font: inherit; font-size: 0.8rem; }
+.mn-velo-griglia { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0.8rem; padding: 1rem; background: var(--bg); }
+.mn-testa { display: flex; align-items: center; justify-content: space-between; }
+.mn-testa h1 { margin: 0; font-size: 1.2rem; }
+.mn-testa .dl-azione { flex: 0 0 auto; padding: 0.5rem 1rem; }
+.mn-slide { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.9rem; align-content: start; padding: 0.2rem; }
+@media (min-width: 900px) { .mn-slide { grid-template-columns: repeat(4, 1fr); } }
+.mn-carta { display: block; padding: 0; border: none; background: none; color: var(--fg); text-align: left; font-size: 0.9rem; }
+.mn-carta .mn-foglio { aspect-ratio: 16 / 9; margin-bottom: 0.35rem; border-radius: 0.4rem; outline: 1px solid var(--accent-dark); pointer-events: none; }
+.mn-carta[aria-current="true"] .mn-foglio { outline: 3px solid var(--accent); }
+.mn-carta:focus-visible { outline: none; }
+.mn-carta:focus-visible .mn-foglio { outline: 4px solid var(--fg); }
+.mn-carta.mn-saltata { opacity: 0.45; }

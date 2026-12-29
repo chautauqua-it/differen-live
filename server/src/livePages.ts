@@ -17,6 +17,7 @@
 import { SEGUITO_RELATORE_CORPO, SEGUITO_RELATORE_SCRIPT, SEGUITO_RELATORE_TESTA, seguitoLiveAssets } from './seguitoRelatore.ts';
 import { readFileSync } from 'node:fs';
 import { SCHERMI_REGIA_CORPO, SCHERMI_REGIA_PULSANTE, SCHERMI_REGIA_SCRIPT, SCHERMI_REGIA_TESTA } from './schermiPagine.ts';
+import { MANO_REGIA_BARRA, MANO_REGIA_CORPO, MANO_REGIA_SCRIPT, MANO_REGIA_TESTA, MANO_SCRIPT, MANO_TESTA, manoAssets } from './manoPagine.ts';
 import { LENTI_REGIA_CORPO, LENTI_REGIA_PULSANTE, LENTI_REGIA_SCRIPT, LENTI_REGIA_TESTA } from './lentiPagina.ts';
 import {
   SENZA_REGIA_COMANDI, SENZA_REGIA_ONDA, SENZA_REGIA_PANNELLI, SENZA_REGIA_POI, SENZA_REGIA_SCRIPT, SENZA_REGIA_TESTA, SENZA_SCHERMO_SCRIPT, SENZA_SCHERMO_TESTA, senzaSlideAssets,
@@ -123,6 +124,7 @@ function sseConnectSnippet(pathExpr: string, onEventFnName: string, heartbeatCom
     es.onmessage = function (ev) {
       try { ${onEventFnName}(DifferenPalco.completa(JSON.parse(ev.data))); } catch (e) { /* evento malformato, ignorato */ if (window.console) console.error(e); }
     };
+    es.addEventListener('mano', function (ev) { document.dispatchEvent(new CustomEvent('dl-mano', { detail: JSON.parse(ev.data) })); });
     // EventSource riconnette da solo sugli errori di rete (comportamento nativo del browser).${heartbeatComment}
     es.onerror = function () { setStatus('riconnessione...'); };
     window.addEventListener('beforeunload', function () { es.close(); });
@@ -178,7 +180,7 @@ export function getScreenJs(): string {
   return `(function () {
   ${SHARED_ESCAPE_HTML_JS}
   ${readConfigJs()}
-  var eventsPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/eventi';
+  var eventsPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/eventi?punta=1';
   var qrPath = '/live/' + encodeURIComponent(cfg.presentationId) + '/qr-voto.svg';
 
   var statusDotEl = document.getElementById('dl-status-dot');
@@ -190,6 +192,8 @@ export function getScreenJs(): string {
 
   var base = '/live/' + encodeURIComponent(cfg.presentationId);
   var palco = null;
+  var mano = null;
+  document.addEventListener('dl-mano', function (e) { if (mano) mano.evento(e.detail); });
 
   function onEvent(snapshot) {
     var slideEl = document.getElementById('dl-slide');
@@ -200,6 +204,7 @@ export function getScreenJs(): string {
       return;
     }
     palco.mostra(snapshot);
+    if (!mano) mano = DifferenMano.crea(slideEl, { sala: true });
     var counterEl = document.getElementById('dl-counter');
     counterEl.textContent = (snapshot.currentIndex + 1) + ' / ' + snapshot.totalSlides;
     counterEl.hidden = !!snapshot.aspetto.piede;
@@ -249,7 +254,7 @@ export function renderScreenPage(presentationId: string): string {
 <title>differen live! — schermo</title>
 <link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/schermo.css">
-${SENZA_SCHERMO_TESTA}</head>
+${MANO_TESTA}${SENZA_SCHERMO_TESTA}</head>
 <body>
 ${STATUS_BADGE_HTML}
 <div class="dl-screen-slide" id="dl-slide"><p class="dl-waiting">In attesa della presentazione…</p></div>
@@ -262,7 +267,7 @@ ${STATUS_BADGE_HTML}
 </div>
 <script type="application/json" id="dl-config">${config}</script>
 <script src="/live/assets/palco.js"></script>
-${SENZA_SCHERMO_SCRIPT}<script src="/live/assets/schermo.js"></script>
+${SENZA_SCHERMO_SCRIPT}${MANO_SCRIPT}<script src="/live/assets/schermo.js"></script>
 </body>
 </html>
 `;
@@ -698,7 +703,7 @@ export function renderPresenterPage(presentationId: string, regiaToken: string, 
 <link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/relatore.css">
 <link rel="stylesheet" href="/live/assets/ascolto.css">
-${SCHERMI_REGIA_TESTA}${LENTI_REGIA_TESTA}${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}${senza ? SENZA_REGIA_TESTA : ''}</head>
+${senza ? '' : MANO_REGIA_TESTA}${SCHERMI_REGIA_TESTA}${LENTI_REGIA_TESTA}${opzioni.seguito ? SEGUITO_RELATORE_TESTA : ''}${senza ? SENZA_REGIA_TESTA : ''}</head>
 <body${senza ? ' class="dl-senza"' : ''}>
 <div class="dl-top-row">
   <div class="dl-mini-slide" id="dl-current"><div class="dl-mini-label" id="dl-current-label">In corso</div><div class="dl-mini-palco" id="dl-current-palco"></div></div>
@@ -709,7 +714,7 @@ ${SCHERMI_REGIA_TESTA}${LENTI_REGIA_TESTA}${opzioni.seguito ? SEGUITO_RELATORE_T
   <span class="dl-timer" id="dl-timer">00:00</span>
   <div class="ln-riga">${SCHERMI_REGIA_PULSANTE}${LENTI_REGIA_PULSANTE}</div>
 </div>
-${senza ? SENZA_REGIA_ONDA : ''}<div class="dl-notes" id="dl-notes"><span class="dl-note-empty">Nessuna nota per questa slide.</span></div>
+${senza ? SENZA_REGIA_ONDA : MANO_REGIA_BARRA}<div class="dl-notes" id="dl-notes"><span class="dl-note-empty">Nessuna nota per questa slide.</span></div>
 ${senza ? SENZA_REGIA_POI : ''}<div class="dl-nav-row">
   <button class="dl-nav-btn" id="dl-prev">⟵ Indietro</button>
   <button class="dl-nav-btn" id="dl-next-btn">Avanti ⟶</button>
@@ -749,7 +754,7 @@ ${opzioni.seguito ? SEGUITO_RELATORE_CORPO : ''}<div class="dl-domande-panel" id
     <a id="dl-esporta" hidden download>Scarica le slide nate dal vivo (con note)</a>
   </div>
 </div>
-${SCHERMI_REGIA_CORPO}${LENTI_REGIA_CORPO}${senza ? SENZA_REGIA_PANNELLI : ''}<div class="dl-poll-panel" id="dl-poll-panel">
+${senza ? '' : MANO_REGIA_CORPO}${SCHERMI_REGIA_CORPO}${LENTI_REGIA_CORPO}${senza ? SENZA_REGIA_PANNELLI : ''}<div class="dl-poll-panel" id="dl-poll-panel">
   <input type="text" id="dl-poll-domanda" placeholder="Domanda del sondaggio">
   <input type="text" id="dl-poll-opzioni" placeholder="Opzioni separate da virgola">
   <button id="dl-poll-apri">Apri sondaggio</button>
@@ -759,8 +764,8 @@ ${SCHERMI_REGIA_CORPO}${LENTI_REGIA_CORPO}${senza ? SENZA_REGIA_PANNELLI : ''}<d
 <script type="application/json" id="dl-config">${config}</script>
 <script src="/live/assets/palco.js"></script>
 <script src="/live/assets/ascolto.js"></script>
-<script src="/live/assets/relatore.js"></script>
-${senza ? SENZA_REGIA_SCRIPT : ''}${SCHERMI_REGIA_SCRIPT}${LENTI_REGIA_SCRIPT}${opzioni.seguito ? SEGUITO_RELATORE_SCRIPT : ''}</body>
+${senza ? '' : MANO_SCRIPT}<script src="/live/assets/relatore.js"></script>
+${senza ? SENZA_REGIA_SCRIPT : MANO_REGIA_SCRIPT}${SCHERMI_REGIA_SCRIPT}${LENTI_REGIA_SCRIPT}${opzioni.seguito ? SEGUITO_RELATORE_SCRIPT : ''}</body>
 </html>
 `;
 }
@@ -948,6 +953,20 @@ export function getVotaJs(): string {
   var letturaEl = document.getElementById('dl-lettura');
   var comeInSala = window.matchMedia('(min-width: 900px), (orientation: landscape)').matches;
   var palchi = {};
+  var mano = null;
+  var tutto = { tratti: [], sipario: null };
+  // Il sipario è per la sala: a chi segue dal telefono la slide resta.
+  function segni(m) { if (mano) mano.evento(m.tutto ? { tutto: { tratti: m.tutto.tratti, sipario: null } } : m); }
+  document.addEventListener('dl-mano', function (e) {
+    var m = e.detail;
+    if (m.tutto) tutto = m.tutto;
+    else if (m.tratto) {
+      var v = tutto.tratti.filter(function (t) { return t.id === m.tratto.id; })[0];
+      if (!v) tutto.tratti.push(v = { id: m.tratto.id, penna: m.tratto.penna, punti: [] });
+      v.punti = v.punti.slice(0, m.tratto.da).concat(m.tratto.punti);
+    }
+    segni(m);
+  });
   var ultimoStato = null;
   function renderSlide(snapshot) {
     ultimoStato = snapshot;
@@ -962,6 +981,8 @@ export function getVotaJs(): string {
       if (!palchi[nome]) {
         palcoEl.appendChild(document.createElement('div')).id = 'dl-palco-' + nome;
         palchi[nome] = DifferenPalco.crea(document.getElementById('dl-palco-' + nome), { base: base, soloMappa: mappa });
+        // I segni di chi presenta si vedono solo «come in sala»: sul testo da leggere non cadrebbero al posto giusto.
+        if (!mappa) { mano = DifferenMano.crea(document.getElementById('dl-palco-sala')); segni({ tutto: tutto }); }
       }
       Object.keys(palchi).forEach(function (k) { document.getElementById('dl-palco-' + k).hidden = k !== nome; });
       palchi[nome].mostra(snapshot);
@@ -1013,7 +1034,7 @@ export function renderVotePage(presentationId: string): string {
 <title>differen live! — segui, vota e fai domande</title>
 <link rel="stylesheet" href="/live/assets/palco.css">
 <link rel="stylesheet" href="/live/assets/vota.css">
-</head>
+${MANO_TESTA}</head>
 <body>
 ${STATUS_BADGE_HTML}
 <h1 class="dl-titolo" id="dl-titolo" hidden></h1>
@@ -1035,7 +1056,7 @@ ${STATUS_BADGE_HTML}
 </section>
 <script type="application/json" id="dl-config">${config}</script>
 <script src="/live/assets/palco.js"></script>
-<script src="/live/assets/vota.js"></script>
+${MANO_SCRIPT}<script src="/live/assets/vota.js"></script>
 </body>
 </html>
 `;
@@ -1200,6 +1221,7 @@ export function liveAssets(): Record<string, LiveAsset> {
     'relatore.js': { contentType: 'text/javascript; charset=utf-8', body: getRelatoreJs() },
     'vota.css': { contentType: 'text/css; charset=utf-8', body: getVotaCss() },
     'vota.js': { contentType: 'text/javascript; charset=utf-8', body: getVotaJs() },
+    ...manoAssets(),
     ...seguitoLiveAssets(),
     ...senzaSlideAssets(),
   };

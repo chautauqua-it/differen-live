@@ -109,6 +109,7 @@ export function creaSchermiApi(deps: HttpServerDeps, opzioni: OpzioniSchermi & {
     }, {
       heartbeatMs: battitoMs,
       soloSeCambia: true,
+      mano: { fonte: { on: (e, cb) => schermo.on(e, cb), off: (e, cb) => schermo.off(e, cb), rev: () => schermo.rev(), stato: () => schermo.statoMano() }, punta: true },
       // Prima si dice «fine», poi si chiude.
       isStillAuthorized: () => !detto,
       prepara: (dati) => {
