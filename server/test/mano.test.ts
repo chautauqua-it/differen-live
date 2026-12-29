@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
+import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { RevocationStore } from '../src/store.ts';
@@ -194,6 +195,7 @@ test('HTTP: senza token di regia niente mano e niente mazzo; dopo la revoca nemm
       assert.equal((await fetch(`${base}/live/p/mazzo`, { headers: { 'x-regia-token': t } })).status, 403);
     }
     const r = await fetch(`${base}/live/p/mazzo`, { headers: { 'x-regia-token': token } });
+    assert.equal(r.headers.get('cache-control'), 'no-store', 'contiene slide non ancora mostrate');
     const mazzo = await r.json();
     assert.deepEqual(mazzo.slides.map((s: { title: string }) => s.title), ['Uno', 'Due']);
     assert.ok(mazzo.slides[1].vista.html.includes('Altro'));
@@ -201,6 +203,37 @@ test('HTTP: senza token di regia niente mano e niente mazzo; dopo la revoca nemm
     await fetch(`${base}/live/p/revoca-regia`, { method: 'POST', headers: { 'x-regia-token': token, 'x-admin-key': 'chiave-di-prova-non-reale-000000' } });
     assert.equal((await manda(base, token, { sipario: 'nero' })).status, 403);
   });
+});
+
+/** Un POST il cui corpo arriva a metà: `durante` succede mentre il servizio lo sta ancora leggendo. */
+async function aMeta(url: string, token: string, corpo: string, durante: () => unknown): Promise<number> {
+  return new Promise((ok, ko) => {
+    const req = request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-regia-token': token, 'content-length': corpo.length } }, (res) => {
+      res.resume();
+      ok(res.statusCode!);
+    });
+    req.on('error', ko);
+    req.write(corpo.slice(0, 5));
+    setTimeout(async () => {
+      await durante();
+      req.end(corpo.slice(5));
+    }, 60);
+  });
+}
+
+test('HTTP: revoca o sala sostituita mentre arriva il corpo: il comando non ha effetto', async () => {
+  for (const [azione, corpo] of [['mano', '{"sipario":"nero"}'], ['comando', '{"azione":"avanti"}']]) {
+    for (const come of ['revoca', 'sostituita']) {
+      await conServer(async (base, registro) => {
+        const token = await apri(base);
+        const session = registro.get('p')!;
+        const stato = await aMeta(`${base}/live/p/${azione}`, token, corpo, () => (come === 'revoca' ? session.revokeRegiaToken() : apri(base)));
+        assert.equal(stato, 403, `${azione}, ${come}`);
+        assert.equal(session.mano.sipario, null);
+        assert.equal(session.viewerSnapshot().currentIndex, 0);
+      });
+    }
+  }
 });
 
 test('HTTP: il puntatore ha un limite suo e non consuma quello dei comandi', async () => {

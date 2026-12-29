@@ -915,7 +915,9 @@ function handleRequest(
         sendJson(res, 404, { ok: false, message: 'nessuna sessione Live per questa presentazione' });
         return;
       }
-      if (!session.isRegiaToken(regiaTokenFrom(req, url))) {
+      const token = regiaTokenFrom(req, url);
+      const autorizzata = () => deps.liveRegistry.get(presentationId) === session && session.isRegiaToken(token);
+      if (!autorizzata()) {
         sendJson(res, 403, { ok: false, message: 'token di regia mancante, scaduto, revocato o non valido' });
         return;
       }
@@ -923,19 +925,24 @@ function handleRequest(
         sendJson(res, 429, { ok: false, message: 'troppe richieste, riprovare tra poco' });
         return;
       }
-      const mazzo = session.mazzoRegia();
-      if (!mazzo) {
+      if (session.senza) {
         sendJson(res, 400, { ok: false, message: 'questo incontro è senza slide' });
         return;
       }
       if (action === 'mazzo') {
-        sendJson(res, 200, { ok: true, ...mazzo });
+        res.setHeader('cache-control', 'no-store');
+        sendJson(res, 200, { ok: true, ...session.mazzoRegia() });
         return;
       }
       readJsonBodyLimited(req)
         .then((letto) => {
           if (!letto.ok) {
             sendJson(res, letto.reason === 'too-large' ? 413 : 400, { ok: false, message: 'messaggio non valido' });
+            return;
+          }
+          // Token e sessione possono cambiare mentre arriva il corpo.
+          if (!autorizzata()) {
+            sendJson(res, 403, { ok: false, message: 'token di regia mancante, scaduto, revocato o non valido' });
             return;
           }
           const esito = session.mano.applica(letto.body);
@@ -967,6 +974,11 @@ function handleRequest(
               ok: false,
               message: bodyResult.reason === 'too-large' ? 'corpo della richiesta troppo grande' : 'JSON non valido',
             });
+            return;
+          }
+          // Come per la mano: token e sessione possono cambiare mentre arriva il corpo.
+          if (deps.liveRegistry.get(presentationId) !== session || !session.isRegiaToken(regiaTokenFrom(req, url))) {
+            sendJson(res, 403, { ok: false, message: 'token di regia mancante, scaduto, revocato o non valido' });
             return;
           }
           const result = applyLiveCommand(session, bodyResult.body as unknown as LiveCommand);
