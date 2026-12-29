@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import vm from 'node:vm';
 
 import { importHype } from '../src/hype/hype.ts';
-import { abbinaMossa, lcsRighe, leggiPassiRighe, normalizzaTesto, spogliaPrefisso } from '../src/viewer/mossa.ts';
-import { controllaDirettive } from '../src/viewer/vista.ts';
+import { abbinaMossa, leggiPassiRighe, normalizzaTesto, spogliaPrefisso } from '../src/viewer/mossa.ts';
+import { controllaDirettive, vistaSlide } from '../src/viewer/vista.ts';
 
 const rilievi = (md: string) => controllaDirettive(importHype(md, 'p', 'P'));
 
@@ -95,59 +96,32 @@ test('abbinaMossa: priorità in ordine, media prima del testo anche se più lont
   ]);
 });
 
-test('lcsRighe: righe comuni restano "uguale", le altre entrano/escono', () => {
-  const prima = ['a', 'b', 'c', 'd'];
-  const dopo = ['a', 'x', 'c', 'd'];
-  const ops = lcsRighe(prima, dopo);
-  assert.deepEqual(
-    ops.map((o) => o.tipo),
-    ['uguale', 'rimossa', 'aggiunta', 'uguale', 'uguale'],
-  );
+// --- Nel browser: la funzione vera del palco ---
+const finestra: any = {};
+vm.runInNewContext(readFileSync(new URL('../src/viewer/palco.js', import.meta.url), 'utf8'), { window: finestra, Math, Object });
+const comuni = (a: string[], b: string[]) => JSON.parse(JSON.stringify(finestra.DifferenPalco.comuni(a, b)));
+
+test('righe comuni: scivolano senza incrociarsi, anche con righe ripetute', () => {
+  const [x, y] = [['a', '}', 'b', '}'], ['b', '}', 'a', '}']];
+  const c = comuni(x, y) as [number, number][];
+  assert.equal(c.length, 2);
+  assert.ok(c.every(([i, j]) => x[i] === y[j]) && c[0][0] < c[1][0] && c[0][1] < c[1][1]);
+  assert.deepEqual(comuni(['def', 'x', 'return'], ['def', 'y', 'z', 'return']), [[0, 0], [2, 3]]);
+  assert.deepEqual(comuni([], ['a']), []);
+  assert.deepEqual(comuni(['a'], ['b']), []);
+  assert.deepEqual(comuni(Array(301).fill('x'), ['x']), [], 'oltre il tetto non si vola');
 });
 
-test('lcsRighe: righe aggiunte in mezzo', () => {
-  const ops = lcsRighe(['a', 'b'], ['a', 'nuova', 'b']);
-  assert.deepEqual(ops, [
-    { tipo: 'uguale', riga: 'a' },
-    { tipo: 'aggiunta', riga: 'nuova' },
-    { tipo: 'uguale', riga: 'b' },
-  ]);
-});
-
-test('lcsRighe: tutto tolto', () => {
-  const ops = lcsRighe(['a', 'b'], []);
-  assert.deepEqual(ops, [
-    { tipo: 'rimossa', riga: 'a' },
-    { tipo: 'rimossa', riga: 'b' },
-  ]);
-});
-
-test('lcsRighe: tutto nuovo', () => {
-  const ops = lcsRighe([], ['a', 'b']);
-  assert.deepEqual(ops, [
-    { tipo: 'aggiunta', riga: 'a' },
-    { tipo: 'aggiunta', riga: 'b' },
-  ]);
-});
-
-test('lcsRighe: codice identico', () => {
-  const ops = lcsRighe(['a', 'b', 'c'], ['a', 'b', 'c']);
-  assert.ok(ops.every((o) => o.tipo === 'uguale'));
-});
-
-test('lcsRighe: righe duplicate uguali, non si scambiano a sproposito', () => {
-  const ops = lcsRighe(['x', 'x', 'y'], ['x', 'y', 'x']);
-  // Una soluzione LCS valida di lunghezza 2; qui basta che il totale torni e niente si perda.
-  const uguali = ops.filter((o) => o.tipo === 'uguale').length;
-  assert.equal(uguali, 2);
-});
-
-test('lcsRighe: oltre il tetto, tutto rimosso/aggiunto senza esplodere', () => {
-  const grossa1 = Array.from({ length: 500 }, (_, i) => `riga${i}`);
-  const grossa2 = Array.from({ length: 500 }, (_, i) => `altra${i}`);
-  const ops = lcsRighe(grossa1, grossa2);
-  assert.equal(ops.length, 1000);
-  assert.ok(ops.every((o) => o.tipo === 'rimossa' || o.tipo === 'aggiunta'));
+test('codice: una riga per span, tag bilanciati anche con un commento su più righe', () => {
+  const p = importHype('# T\n\n```js\nlet a = 1; /* uno\ndue */ let b;\n\nfine();\n```\n', 'p', 'P');
+  const { html } = vistaSlide(p.slides[0], 0);
+  const righe = html.match(/<code>([\s\S]*)<\/code>/)![1].split('\n');
+  assert.equal(righe.length, 4);
+  for (const r of righe) {
+    assert.ok(r.startsWith('<span class="dl-riga"'));
+    assert.equal(r.match(/<span/g)!.length, r.match(/<\/span>/g)!.length, r);
+  }
+  assert.match(righe[1], /dl-k-commento">due \*\//);
 });
 
 test('leggiPassiRighe: range semplici e composti', () => {

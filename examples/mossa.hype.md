@@ -1,102 +1,93 @@
 ---
-title: "Il piccolo laboratorio di quartiere"
-font: "Inter"
-color_background: #f7f7f4
-color_foreground: #1b1b1b
-color_accent: #2a6f97
+title: "Un albero in sei mosse"
+color_background: #f6f4ec
+color_foreground: #1d2b26
+color_accent: #1f7a5c
 color_dark_foreground: #55625d
-color_green: #3c7a38
-color_red: #b23a28
-color_yellow: #a96f0c
-color_magenta: #7d4a78
-color_cyan: #2a6f97
+color_green: #2f7432
+color_red: #b3261e
+color_yellow: #8f5f00
+color_magenta: #7b3f8c
+color_cyan: #1f6a86
 ---
 
-# Il piccolo laboratorio di quartiere
+# Un albero in sei mosse
 
-Un progetto inventato, per mostrare il volo di «mossa».
+Come una slide diventa la successiva, senza saltare.
 
-<!-- Esempio di formato: progetto e numeri sono inventati. -->
-
----
-
-## Come è nato
-
-![fit](banco.png)
-
-Un banco di lavoro, due stampanti e molta pazienza.
+<!-- Esempio di formato: premi Avanti e guarda che cosa resta. -->
 
 ---
 
-## Come è nato
+## Si parte da un seme
+
+```svg
+<svg viewBox="0 0 1600 700" xmlns="http://www.w3.org/2000/svg"><title>Un seme sottoterra</title>
+<rect id="terra" x="100" y="480" width="1400" height="16" fill="#8f5f00"/>
+<circle id="chioma" cx="800" cy="580" r="26" fill="#1f7a5c"/>
+<circle id="sole" cx="250" cy="150" r="50" fill="#e0a92e"/>
+</svg>
+```
+
+---
+
+## Poi il seme esce
 
 <!-- differen-live:mossa {} -->
 
-![fit](banco.png)
-
-Due anni dopo: stesso banco, è cresciuto tutto intorno. Il titolo resta fermo,
-l'immagine vola dalla sua vecchia misura alla nuova, il nuovo paragrafo entra
-in dissolvenza.
-
----
-
-## Chi lo usa oggi
-
-Un posto che si è riempito da solo, con il passaparola.
+```svg
+<svg viewBox="0 0 1600 700" xmlns="http://www.w3.org/2000/svg"><title>Un albero al sole</title>
+<rect id="tronco" x="776" y="330" width="48" height="300" fill="#6b4a1c"/>
+<rect id="terra" x="100" y="620" width="1400" height="16" fill="#8f5f00"/>
+<circle id="chioma" cx="800" cy="230" r="190" fill="#1f7a5c"/>
+<circle id="sole" cx="1330" cy="150" r="90" fill="#e0a92e"/>
+</svg>
+```
 
 ---
 
-## Chi lo usa oggi
+## Che cosa serve
+
+- Tempo
+- Luce
+- Acqua
+
+---
+
+## Che cosa serve, in ordine
 
 <!-- differen-live:mossa {} -->
 
-- Scuole del quartiere
-- Un gruppo di pensionati che ripara biciclette
-- Due classi di ragazzi che imparano a saldare
-
-Il titolo, uguale, vola nella sua posizione; l'elenco, nuovo, entra in
-dissolvenza.
+- Acqua
+- Luce
+- Tempo
+- E qualcuno che se ne ricordi
 
 ---
 
-## La funzione che conta i pezzi
+## Contare le foglie
 
 ```python
-def conta_pezzi(magazzino):
+def conta(albero):
     totale = 0
-    for pezzo in magazzino:
-        totale += 1
+    for ramo in albero:
+        for foglia in ramo:
+            totale += 1
     return totale
 ```
 
 ---
 
-## La funzione che conta i pezzi, più chiara
+## Contare le foglie
 
 <!-- differen-live:mossa {} -->
 
+<!-- differen-live:righe {"passi": ["2-3", "4"]} -->
+
 ```python
-def conta_pezzi(magazzino):
-    totale = len(magazzino)
+def conta(albero):
+    if not albero:
+        return 0
+    totale = sum(len(ramo) for ramo in albero)
     return totale
 ```
-
-Le righe `def` e `return` sono uguali: scivolano al loro posto. Le righe di
-mezzo, diverse, entrano ed escono.
-
----
-
-## Come si usa la funzione
-
-<!-- differen-live:righe {"passi": ["1-2", "3", "4-5"]} -->
-
-```python
-def usa(magazzino):
-    n = conta_pezzi(magazzino)
-    if n == 0:
-        print("Vuoto")
-    return n
-```
-
-Passo 0: tutto il codice acceso. «Avanti»: prima le righe 1-2, poi la 3, poi
-4-5; le altre si attenuano senza sparire.

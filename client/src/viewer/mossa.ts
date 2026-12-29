@@ -1,7 +1,5 @@
-// Mossa: abbinamento degli elementi fra due slide consecutive (per il volo
-// FLIP) e LCS fra righe di codice (per far scivolare le righe comuni). Tutte
-// funzioni pure, provabili in node senza DOM: il palco (palco.js) applica lo
-// stesso ordine di priorità sul DOM vero.
+// Mossa e righe, per chi controlla il testo: due slide hanno qualcosa in comune?
+// i passi del codice sono scritti bene? Il volo sta nel palco (palco.js), sul DOM vero.
 
 export interface ElementoMossa {
   /** Indice nel documento: decide l'ordine quando c'è ambiguità. */ 
@@ -73,51 +71,6 @@ export function abbinaMossa(prima: ElementoMossa[], dopo: ElementoMossa[]): Abbi
     }
   }
   return risultato.sort((a, b) => a.a - b.a);
-}
-
-export type OperazioneRiga = { tipo: 'uguale' | 'rimossa' | 'aggiunta'; riga: string };
-
-/** Oltre, l'LCS costerebbe troppo: niente volo riga per riga, si tratta tutto come nuovo. */
-const TETTO_LCS = 400;
-
-/**
- * LCS fra le righe di due blocchi di codice: quali righe restano (scivolano al loro
- * posto), quali spariscono, quali compaiono. Confronto esatto, carattere per carattere.
- */
-export function lcsRighe(prima: string[], dopo: string[]): OperazioneRiga[] {
-  const n = prima.length;
-  const m = dopo.length;
-  if (n * m > TETTO_LCS * TETTO_LCS || n > TETTO_LCS || m > TETTO_LCS) {
-    return [
-      ...prima.map((riga): OperazioneRiga => ({ tipo: 'rimossa', riga })),
-      ...dopo.map((riga): OperazioneRiga => ({ tipo: 'aggiunta', riga })),
-    ];
-  }
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = prima[i] === dopo[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const out: OperazioneRiga[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (prima[i] === dopo[j]) {
-      out.push({ tipo: 'uguale', riga: prima[i] });
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      out.push({ tipo: 'rimossa', riga: prima[i] });
-      i++;
-    } else {
-      out.push({ tipo: 'aggiunta', riga: dopo[j] });
-      j++;
-    }
-  }
-  while (i < n) out.push({ tipo: 'rimossa', riga: prima[i++] });
-  while (j < m) out.push({ tipo: 'aggiunta', riga: dopo[j++] });
-  return out;
 }
 
 /** Numero massimo di passi per `righe`: oltre, il rilievo in controllaDirettive. */

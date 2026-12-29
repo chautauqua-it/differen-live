@@ -20,6 +20,11 @@
 .dl-entra { animation: dl-entra 0.4s ease both; }
 .dl-esce { z-index: -1; }
 .dl-piani { z-index: 0; isolation: isolate; }
+.dl-in-volo { transform-origin: 0 0; }
+.dl-disegno svg .dl-in-volo { transform-box: fill-box; }
+.dl-partito { visibility: hidden; }
+.dl-svanisce { z-index: 1; background: none; pointer-events: none; animation: dl-svanisce 0.25s ease both; }
+@keyframes dl-svanisce { to { opacity: 0; } }
 @keyframes dl-entra { from { opacity: 0; } }
 
 /* --- Slide --------------------------------------------------------------- */
@@ -89,7 +94,7 @@
 .dl-codice { margin: 0; font-family: var(--f-codice); font-size: 0.8em; line-height: 1.5; background: var(--tenue); border-radius: 0.5em; padding: 1em 1.2em; white-space: pre; }
 .dl-slide .dl-codice code { background: none; padding: 0; font-size: 1em; }
 /* `righe`: la riga a fuoco resta intera, le altre si attenuano senza sparire (restano leggibili sulla `lettura`). */
-.dl-riga { display: block; transition: opacity 0.35s ease; }
+.dl-riga { display: inline-block; transition: opacity 0.35s ease; }
 .dl-codice-passi .dl-riga.dl-attenuata { opacity: 0.32; }
 .dl-lettura .dl-riga.dl-attenuata { opacity: 0.55; }
 .dl-k-commento { color: var(--dark-foreground); font-style: italic; } .dl-k-stringa { color: var(--green); } .dl-k-numero { color: var(--magenta); } .dl-k-parola { color: var(--accent); font-weight: 600; }

@@ -152,83 +152,101 @@
     });
   }
 
-  // --- Mossa (FLIP) ---------------------------------------------------
-  // Stessa priorità dell'abbinamento in mossa.ts: media, testo normalizzato,
-  // id originale (tolto il prefisso che vista.ts mette agli svg), riga di codice.
-  var RE_PREFISSO_ID = /^s\d+-/;
-  function normalizzaTesto(s) { return s.replace(/\s+/g, ' ').trim().toLowerCase(); }
-  function candidatiMossa(radice) {
-    var out = [];
-    tutti(radice, '[data-src]').forEach(function (e) { out.push({ e: e, src: e.dataset.src }); });
-    tutti(radice, '.dl-riga').forEach(function (e) { out.push({ e: e, codice: e.textContent }); });
-    tutti(radice, 'h1,h2,h3,li,td,p,blockquote,figcaption,.dl-valore').forEach(function (e) {
-      if (e.closest('.dl-riga')) return;
-      var t = e.textContent;
-      if (t && t.trim() !== '') out.push({ e: e, testo: normalizzaTesto(t) });
-    });
-    tutti(radice, '[id]').forEach(function (e) { out.push({ e: e, id: e.id.replace(RE_PREFISSO_ID, '') }); });
+  // --- Mossa ----------------------------------------------------------------
+  // Fra due slide gli elementi uguali volano dal vecchio posto al nuovo, il
+  // resto si dissolve. Si riconoscono dal DOM, in quest'ordine: disegno
+  // identico, stesso file, stesso testo, stesso id dentro un disegno, stessa
+  // riga di codice. Un elemento già dentro uno che vola viaggia con lui.
+  function normale(t) { return t.replace(/\s+/g, ' ').trim().toLowerCase(); }
+
+  /** Coppie [i, j] della più lunga sequenza comune: le righe uguali scivolano senza mai incrociarsi. */
+  function comuni(a, b) {
+    var n = a.length, m = b.length, t = [], i, j, out = [];
+    if (n > 300 || m > 300) return out;
+    for (i = n; i >= 0; i -= 1) {
+      t[i] = [];
+      for (j = m; j >= 0; j -= 1) t[i][j] = i === n || j === m ? 0 : a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+    }
+    for (i = 0, j = 0; i < n && j < m;) {
+      if (a[i] === b[j]) { out.push([i, j]); i += 1; j += 1; } else if (t[i + 1][j] >= t[i][j + 1]) i += 1; else j += 1;
+    }
     return out;
   }
-  function abbinaMossaDom(prima, dopo) {
-    var usatiPrima = {};
-    var usatiDopo = {};
-    var abbinamenti = [];
-    ['src', 'testo', 'id', 'codice'].forEach(function (chiave) {
-      var gruppi = {};
-      prima.forEach(function (c, i) {
-        if (usatiPrima[i] || c[chiave] === undefined || c[chiave] === '') return;
-        (gruppi[c[chiave]] = gruppi[c[chiave]] || []).push(i);
-      });
-      dopo.forEach(function (c, j) {
-        if (usatiDopo[j] || c[chiave] === undefined || c[chiave] === '') return;
-        var lista = gruppi[c[chiave]];
-        if (!lista || lista.length === 0) return;
-        var i = lista.shift();
-        usatiPrima[i] = true;
-        usatiDopo[j] = true;
-        abbinamenti.push({ da: prima[i].e, a: c.e });
+
+  var SEGNI = [
+    ['.dl-disegno', function (e) { return e.innerHTML.replace(/\bs\d+-/g, ''); }],
+    ['[data-src]:not(.dl-sfocata)', function (e) { return e.dataset.src; }],
+    ['h1, h2, h3, li, td, th, p, figcaption, .dl-valore', function (e) { return normale(e.dataset.finale || e.textContent); }],
+    // Una rotazione o una scala propria cambierebbe significato con un altro punto d'origine: quei pezzi si dissolvono.
+    ['.dl-disegno svg [id]', function (e) {
+      return e.closest('defs') || /rotate|scale|matrix|skew/.test(e.getAttribute('transform') || '') ? '' : e.tagName + e.id.replace(/^s\d+-/, '');
+    }],
+  ];
+
+  function coppie(vecchia, nuova) {
+    var out = [];
+    function libero(e, lato) {
+      return !e.closest('.dl-nascosta') && !out.some(function (c) { return c[lato].contains(e) || e.contains(c[lato]); });
+    }
+    SEGNI.forEach(function (segno) {
+      var per = Object.create(null);
+      tutti(vecchia, segno[0]).forEach(function (e) { var k = segno[1](e); if (k) (per[k] = per[k] || []).push(e); });
+      tutti(nuova, segno[0]).forEach(function (e) {
+        var lista = per[segno[1](e)];
+        if (!lista || !libero(e, 1)) return;
+        while (lista.length) {
+          var da = lista.shift();
+          if (libero(da, 0)) { out.push([da, e]); return; }
+        }
       });
     });
-    return abbinamenti;
+    var righe = function (radice, lato) { return tutti(radice, '.dl-riga').filter(function (e) { return e.textContent.trim() && libero(e, lato); }); };
+    var a = righe(vecchia, 0), b = righe(nuova, 1);
+    var testo = function (e) { return e.textContent; };
+    comuni(a.map(testo), b.map(testo)).forEach(function (c) { out.push([a[c[0]], b[c[1]]]); });
+    return out;
   }
 
-  /** Spazio del palco (1920x1080): la cornice è scalata, si divide per la scala per avere coordinate vere. */
-  function rettoPalco(e, scala) {
+  /** Dove sta e quanto è grande, sullo schermo. Per un'immagine conta ciò che si vede, non il riquadro che la contiene. */
+  function misura(e, gemella) {
     var r = e.getBoundingClientRect();
-    return { x: r.left / scala, y: r.top / scala, w: r.width / scala, h: r.height / scala };
+    var stile = getComputedStyle(e);
+    var lw = e.naturalWidth || (gemella && gemella.naturalWidth);
+    var lh = e.naturalHeight || (gemella && gemella.naturalHeight);
+    if (e.tagName === 'IMG' && lw && lh) {
+      var k = Math[stile.objectFit === 'cover' ? 'max' : 'min'](r.width / lw, r.height / lh);
+      return { x: r.left + (r.width - lw * k) / 2, y: r.top + (r.height - lh * k) / 2, g: lw * k, box: r };
+    }
+    if (e.closest('.dl-disegno')) return { x: r.left, y: r.top, g: r.width || r.height, box: r };
+    // Il testo può andare a capo altrove: la misura è il corpo del carattere, non il riquadro.
+    var ora = parseFloat(stile.scale) || 1;
+    return { x: r.left, y: r.top, g: parseFloat(stile.fontSize) * ora, box: r };
   }
 
-  /**
-   * FLIP: `vecchia` è la slide (o il suo contenuto) che sta per sparire, `nuova` quella che
-   * la sostituisce, già nel DOM e nella sua posizione finale. Gli elementi abbinati volano
-   * dalla vecchia posizione alla nuova; gli altri entrano/escono in dissolvenza.
-   */
-  function voloMossa(vecchia, nuova, scala, durataMs) {
-    var prima = candidatiMossa(vecchia);
-    var dopo = candidatiMossa(nuova);
-    var abbinamenti = abbinaMossaDom(prima, dopo);
-    if (abbinamenti.length === 0) return false;
-    abbinamenti.forEach(function (m) {
-      var da = rettoPalco(m.da, scala);
-      var a = rettoPalco(m.a, scala);
-      if (!a.w || !a.h) return;
-      var dx = da.x - a.x;
-      var dy = da.y - a.y;
-      var sx = da.w / a.w;
-      var sy = da.h / a.h;
-      // Testo che cambia corpo: scala uniforme, mai deformato.
-      var s = (sx + sy) / 2;
-      var origine = m.a.style.transformOrigin;
-      m.a.style.transformOrigin = 'top left';
-      m.a.animate(
-        [{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + s + ')', opacity: 1 }, { transform: 'none', opacity: 1 }],
-        { duration: durataMs, easing: 'cubic-bezier(.4,0,.2,1)' },
-      ).onfinish = function () { m.a.style.transformOrigin = origine; };
+  var VOLO = { duration: 620, easing: 'cubic-bezier(0.35, 0, 0.15, 1)', fill: 'backwards' };
+
+  /** Prepara il volo; `true` se qualcosa vola. La vecchia slide passa sopra, trasparente, e perde ciò che è già in viaggio. */
+  function vola(vecchia, nuova, scala) {
+    var lista = coppie(vecchia, nuova).map(function (c) { return { da: c[0], a: c[1], m0: misura(c[0], c[1]), m1: misura(c[1], c[0]) }; })
+      .filter(function (c) { return c.m0.g > 0 && c.m1.g > 0; });
+    if (!lista.length) return false;
+    lista.forEach(function (c) {
+      // Dentro un disegno le lunghezze sono nelle sue unità, non in quelle del palco.
+      var s = c.a.ownerSVGElement ? c.a.parentNode.getScreenCTM().a : scala;
+      var g = c.m0.g / c.m1.g;
+      // L'origine è l'angolo del riquadro; l'immagine può cominciare più in là.
+      var x = c.m0.x - (c.m1.box.left + (c.m1.x - c.m1.box.left) * g);
+      var y = c.m0.y - (c.m1.box.top + (c.m1.y - c.m1.box.top) * g);
+      c.a.classList.add('dl-in-volo');
+      c.da.classList.add('dl-partito');
+      c.a.animate([{ translate: x / s + 'px ' + y / s + 'px', scale: String(g) }, { translate: '0px 0px', scale: '1' }], VOLO);
     });
-    dopo.forEach(function (c) {
-      if (abbinamenti.some(function (m) { return m.a === c.e; })) return;
-      c.e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: Math.round(durataMs * 0.6) });
-    });
+    var viaggia = lista.map(function (c) { return c.a; });
+    (function compare(e) {
+      if (viaggia.indexOf(e) >= 0) return;
+      if (viaggia.some(function (v) { return e.contains(v); })) Array.prototype.forEach.call(e.children, compare);
+      else if (!e.closest('.dl-nascosta')) e.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }], { duration: VOLO.duration, fill: 'backwards' });
+    })(nuova);
     return true;
   }
 
@@ -236,7 +254,7 @@
     if (quieto) return;
     slide.classList.add('dl-viva');
     tutti(slide, '[data-conta]').forEach(function (e) {
-      if (!e.closest('.dl-nascosta')) conta(e);
+      if (!e.closest('.dl-nascosta, .dl-in-volo')) conta(e);
     });
   }
 
@@ -284,13 +302,13 @@
     var attuale = null; // { chiave, slide, elemento }
     var tela = null;
     var aspettoVisto = '';
-    var scalaAttuale = 1;
+    var scala = 1;
 
     function ridimensiona() {
       var r = contenitore.getBoundingClientRect();
       if (!r.width || !r.height) return;
       var s = Math.min(r.width / L, r.height / H);
-      scalaAttuale = s || 1;
+      scala = s || 1;
       cornice.style.transform = 'translate(' + (r.width - L * s) / 2 + 'px,' + (r.height - H * s) / 2 + 'px) scale(' + s + ')';
     }
     if (globale.ResizeObserver) new ResizeObserver(ridimensiona).observe(contenitore);
@@ -490,15 +508,22 @@
         return;
       }
       if (tela) { clearTimeout(tela.attesa); tela = null; }
-      // mossa: niente volo sulla tela (ignorata lì), a fermo/quiete, o senza Element.animate.
-      var vecchiaSlide = stato.slide.vista.mossa && !quieto && !opz.fermo && cornice.animate ? attuale && attuale.slide : null;
-      var s = nuovaSlide(nuovoPiano(), stato);
-      attuale = { chiave: chiave, slide: s };
-      if (vecchiaSlide && vecchiaSlide.isConnected && voloMossa(vecchiaSlide, s, scalaAttuale, 600)) {
-        // Volato: gli elementi comuni non si dissolvono con il resto del piano vecchio.
-      } else {
-        requestAnimationFrame(function () { anima(s, quieto); });
+      // Si vola solo fra due slide vicine, nei due versi: la direttiva sta sulla seconda.
+      var n = stato.slide.index;
+      var prima = attuale;
+      var vicine = prima && prima.slide.isConnected && ((n === prima.n + 1 && stato.slide.vista.mossa) || (n === prima.n - 1 && prima.mossa));
+      var piano = nuovoPiano();
+      var s = nuovaSlide(piano, stato);
+      attuale = { chiave: chiave, slide: s, n: n, mossa: stato.slide.vista.mossa };
+      if (vicine && !quieto && cornice.animate && vola(prima.slide, s, scala)) {
+        // Il nuovo piano è già pieno sotto; quello vecchio, sopra e senza fondo, svanisce. Altri rimasti da comandi veloci se ne vanno subito.
+        piano.classList.remove('dl-entra');
+        Array.prototype.slice.call(piani.children).forEach(function (p) {
+          if (p === piano) return;
+          if (p.contains(prima.slide)) p.classList.add('dl-svanisce'); else p.remove();
+        });
       }
+      requestAnimationFrame(function () { anima(s, quieto); });
     }
 
     return { mostra: mostra };
@@ -515,5 +540,5 @@
     apriPassi(dest, stato.passo, true);
   }
 
-  globale.DifferenPalco = { crea: palco, completa: completa, misure: misure, lettura: lettura, vesti: vesti, volo: volo };
+  globale.DifferenPalco = { crea: palco, completa: completa, misure: misure, lettura: lettura, vesti: vesti, volo: volo, comuni: comuni };
 })(window);

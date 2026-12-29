@@ -97,9 +97,10 @@ posizione e misura alla nuova (come Morph di PowerPoint o Magic Move di
 Keynote). Gli altri elementi entrano o escono in dissolvenza. L'alternativa
 statica è la slide stessa: in Hype e nel PDF non cambia nulla.
 
-Il riconoscimento di «stesso elemento», in ordine: stesso file (immagine o
-disegno), stesso testo (titolo, voce, cella, valore), stesso disegno (un
-`<svg>` con lo stesso `id`), infine stessa riga di codice uguale. Ogni
+Il riconoscimento di «stesso elemento», in ordine: disegno identico, stesso
+file, stesso testo (titolo, voce, cella, valore), stesso `id` dentro due
+disegni (pezzi ruotati o scalati si dissolvono), infine riga di codice uguale.
+Si vola solo fra due slide vicine: un salto più lungo è una dissolvenza. Ogni
 elemento si abbina una volta sola. Due slide di codice consecutive con `mossa`
 fanno scivolare le righe comuni al loro nuovo posto (le altre entrano/escono).
 

@@ -38,6 +38,8 @@ export interface VistaPubblica {
   html?: string;
   layout: Layout;
   passi: number;
+  /** Arrivando dalla slide prima, gli elementi uguali volano. */
+  mossa?: true;
 }
 
 export interface LuogoPubblico {
@@ -267,7 +269,7 @@ export function mazzoPubblico(p: ParsedPresentation): MazzoPubblico {
       return {
         index,
         ...(s.title === undefined ? {} : { title: s.title }),
-        vista: { chiave: s.chiave, html: s.vista.html, layout: s.vista.layout, passi: s.vista.passi },
+        vista: { chiave: s.chiave, html: s.vista.html, layout: s.vista.layout, passi: s.vista.passi, ...(s.vista.mossa ? { mossa: true as const } : {}) },
         ...(telaId !== undefined && Object.hasOwn(tele, telaId) ? { telaId } : {}),
       };
     }),
@@ -393,12 +395,12 @@ export class LiveSession extends EventEmitter {
 
   private slideView(index: number): LiveSlideView {
     const slide = this.slides[index];
-    const { html, layout, passi } = slide.vista;
+    const { html, layout, passi, mossa } = slide.vista;
     return {
       index,
       title: slide.title,
       text: slide.text,
-      vista: { chiave: slide.chiave, html, layout, passi },
+      vista: { chiave: slide.chiave, html, layout, passi, ...(mossa ? { mossa: true as const } : {}) },
       ...(slide.dalVivo ? { dalVivo: true as const } : {}),
     };
   }

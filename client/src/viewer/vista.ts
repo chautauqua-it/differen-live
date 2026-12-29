@@ -107,12 +107,16 @@ function mediaHtml(m: MediaBlock, conTesto: boolean, media: string[]): { html: s
   return { html: `<figure class="dl-figura">${img}</figure>`, dove: 'corpo' };
 }
 
-/** Righe di codice una per `<span>`, con i passi di `righe` scritti sul `<pre>`. */
-function codiceRigheHtml(code: string, lang: string, passiRighe: number[][]): string {
-  const righe = code.split('\n');
-  const corpo = righe.map((r, i) => `<span class="dl-riga" data-riga="${i + 1}">${codiceHtml(r, lang)}</span>`).join('\n');
-  const attr = escapeHtml(JSON.stringify(passiRighe));
-  return `<pre class="dl-codice dl-codice-passi" data-lang="${escapeHtml(lang)}" data-righe-passi="${attr}"><code>${corpo}</code></pre>`;
+/** Il codice, una riga per `<span>`: servono a `mossa` e a `righe`. Si colora il blocco intero, poi si divide: un commento può stare su più righe. */
+function codiceRigheHtml(code: string, lang: string, passiRighe?: number[][]): string {
+  let aperto = '';
+  const corpo = codiceHtml(code, lang).split('\n').map((r, i) => {
+    const inizio = aperto;
+    for (const [tag] of r.matchAll(/<\/?span[^>]*>/g)) aperto = tag === '</span>' ? '' : tag;
+    return `<span class="dl-riga" data-riga="${i + 1}">${inizio}${r}${aperto ? '</span>' : ''}</span>`;
+  }).join('\n');
+  const passi = passiRighe ? ` data-righe-passi="${escapeHtml(JSON.stringify(passiRighe))}"` : '';
+  return `<pre class="dl-codice${passiRighe ? ' dl-codice-passi' : ''}" data-lang="${escapeHtml(lang)}"${passi}><code>${corpo}</code></pre>`;
 }
 
 /** Numera le voci mostrate una alla volta. */
@@ -236,12 +240,8 @@ export function vistaSlide(slide: Slide, indice: number, prefisso = `s${indice +
         const righeCodice = b.code.split('\n');
         const passiRighe = righePendenti !== undefined ? leggiPassiRighe(righePendenti, righeCodice.length) : undefined;
         righePendenti = undefined;
-        if (passiRighe) {
-          passi = Math.max(passi, passiRighe.length);
-          metti('figura', codiceRigheHtml(b.code, b.lang, passiRighe));
-        } else {
-          metti('figura', `<pre class="dl-codice" data-lang="${escapeHtml(b.lang)}"><code>${codiceHtml(b.code, b.lang)}</code></pre>`);
-        }
+        if (passiRighe) passi = Math.max(passi, passiRighe.length);
+        metti('figura', codiceRigheHtml(b.code, b.lang, passiRighe));
         break;
       }
       case 'live-data': {
