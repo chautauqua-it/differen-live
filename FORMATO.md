@@ -34,6 +34,8 @@ commenti HTML su una riga, che Hype nasconde:
 | `passi` | elenco, o un widget | le voci compaiono una alla volta con «Avanti» |
 | `tela` | disegno, immagine, tabella o elenco | la mappa su cui si entra con lo zoom |
 | `luogo` | la slide stessa | il punto della tela in cui si trova la slide |
+| `mossa` | nessuna, la slide stessa | gli elementi uguali alla slide precedente volano, non si dissolvono |
+| `righe` | il blocco di codice che segue | le righe indicate si accendono un passo alla volta |
 | `versione` | nessuna, sta nella prima slide | provenienza della versione (vedi sotto) |
 
 `live-data` e `poll` restano come prima.
@@ -86,6 +88,38 @@ ma resta leggibile e presentabile: non si rompe nulla, si sa solo che non
 
 `<!-- differen-live:passi {} -->` prima di un elenco o di un widget. Le voci non
 ancora mostrate sono nascoste, non segrete: chi ispeziona la pagina le trova.
+
+### Mossa
+
+`<!-- differen-live:mossa {} -->` in una slide: arrivando da quella prima o
+dopo, gli elementi uguali non si dissolvono, **volano** dalla vecchia
+posizione e misura alla nuova (come Morph di PowerPoint o Magic Move di
+Keynote). Gli altri elementi entrano o escono in dissolvenza. L'alternativa
+statica è la slide stessa: in Hype e nel PDF non cambia nulla.
+
+Il riconoscimento di «stesso elemento», in ordine: stesso file (immagine o
+disegno), stesso testo (titolo, voce, cella, valore), stesso disegno (un
+`<svg>` con lo stesso `id`), infine stessa riga di codice uguale. Ogni
+elemento si abbina una volta sola. Due slide di codice consecutive con `mossa`
+fanno scivolare le righe comuni al loro nuovo posto (le altre entrano/escono).
+
+`mossa` sulla prima slide, o senza nulla in comune con quella precedente, è un
+rilievo del Verificatore (si vedrebbe solo una dissolvenza). Con «movimento
+ridotto», a schermo fermo, sulla tela (la camera non vola insieme al testo), o
+su un browser senza `Element.animate`, si torna alla dissolvenza semplice.
+
+### Righe a fuoco
+
+`<!-- differen-live:righe {"passi": ["1-3", "5", "7-9,12"]}  -->` prima di un
+blocco di codice: un elenco di passi, ciascuno con le righe (1-based, anche a
+intervalli) che quel passo accende; le altre righe si attenuano, senza
+sparire. Ogni «Avanti» passa al passo successivo (il passo 0, prima del
+primo «Avanti», mostra tutto acceso): è lo stesso meccanismo di `passi`, solo
+applicato alle righe invece che alle voci di un elenco.
+
+Al massimo 20 passi; un numero di riga fuori dal blocco, o un JSON rotto, è
+un rilievo del Verificatore, non un errore: si vede il codice intero, senza
+passi.
 
 ### Tela
 
